@@ -25,7 +25,11 @@ Reproducible tools, verified **100% lossless single-stream (`C=1`) tuning**, an 
 
 ## 1. Requantizing `drowzeys` `λ=3.5` Keys Abliteration to EXL3 `5.0 bpw mul1`
 
-`drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo` ships native FP8 (`E4M3` + `UE8M0` 32×32) `attn.wo_b` matrices for layers `10..35` (for 4× Spark `dsgb10`). To use it on 2× Spark `EXL3 v3 2.9bpw mul1` without touching any experts, Engram, MTP/DSpark, `L0–9`, or `L36–39` (<0.25% of weights):
+> **Pre-quantized drop-in EXL3 `5.0 bpw mul1` overlay (`651 MB`, `gated: auto`):**
+> - Hugging Face mirror: [`zerozik/DeepSeek-V4.1-Flash-1214-EXL3-mul1-wo_b-drowzeys-ablit`](https://huggingface.co/zerozik/DeepSeek-V4.1-Flash-1214-EXL3-mul1-wo_b-drowzeys-ablit)
+> - Upstream Community PR to `drowzeys`: [`drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo#1`](https://huggingface.co/drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo/discussions/1)
+
+`drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo` ships native FP8 (`E4M3` + `UE8M0` 32×32) `attn.wo_b` matrices for layers `10..35` (for 4× Spark `dsgb10`). To use it on 2× Spark `EXL3 v3 2.9bpw mul1` without touching any experts, Engram, MTP/DSpark, `L0–9`, or `L36–39` (<0.25% of weights), either download the pre-quantized overlay above or reproduce it locally from the FP8 weights:
 
 ```bash
 # 1. Build exllamav3 for sm_121 (GB10)
