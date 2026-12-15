@@ -1,0 +1,63 @@
+# 2x NVIDIA DGX Spark (GB10, dual-rail 200GbE ConnectX-7 RoCEv2)
+# C=1 Single-Stream 100% Lossless Low-Latency Profile for DeepSeek-V4.1-Flash-1214
+#
+# Tested against MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks (TensorFold 83b5b7f1 + patches 0001-0074).
+# Copy to scripts/local.sh and adjust WORKER / FABRIC_PEER / MODEL_DIR paths for your nodes.
+
+WORKER=user@10.0.0.2
+FABRIC_PEER=10.0.0.2
+HF_CACHE=/path/to/hf-cache
+export HF_HUB_OFFLINE=1
+
+MODEL_DIR=/path/to/hf-cache/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw
+WORKER_MODEL_DIR=/path/to/worker/hf-cache/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw
+SERVED_NAME=DeepSeek-V4.1-Flash-1214
+
+HOST=127.0.0.1
+PORT=8888
+API_KEY=0
+CONTEXT=1048576
+POOL_TOKENS=2097152
+
+# NOTE: Do NOT set PARALLEL=1 — TensorFold disables slot_drafts (MARKOV_FP8, DRAFT_CHAIN_CUDA)
+# when slots == 1. PARALLEL=2 keeps full graphed W5 Markov-Gumbel drafting while minimizing RAM overhead.
+PARALLEL=2
+MAX_TOKENS=49152
+THINKING=1
+REASONING_EFFORT=high
+
+VISION=1
+VISION_MAX_IMAGES=50
+VISION_MAX_ROWS=40000
+
+FLOOR_GIB=3.5
+FLOOR_HARD_GIB=2.0
+SERVE_DIP_GIB=2.0
+MIN_AVAIL_GIB=108
+
+# --- C=1 100% Lossless Turbo Knobs (zero output distribution change) ---
+
+# Multi-slot prompt prefix cache (requires TF_DSV41_SESSION_SLOTS forwarding in config.sh; see upstream PR #164).
+# Raises multi-turn 16-20K cache hits from 0% (~6s cold) to 99-99.7% (~0.35-0.8s warm, ~12x TTFT speedup).
+SESSION_SLOTS=1
+SESSION_RAM_MIB=512
+
+# Keep EMC=0 (EMC=1 disables MARKOV_FULL/MARKOV_FP8 and regresses C=1 decode by -9% to -15%).
+EMC=0
+
+# Keep EXPERT_TOPP=0.85 (lowering to 0.80 degraded instruction adherence and was slower on T=1.0 prose).
+EXPERT_TOPP=0.85
+
+# Activate patch 0059 fused deferred proj_coef on 2..5-row C=1 verify passes (-1.4 ms on verify 2..4).
+MHC_PROJ_MIN_ROWS=2
+
+# Remove narrow W=3 throttle so C=1 runs full W=5 graphed FP8 Markov drafting (+13..17% code, +2.3 tok/s prose).
+DSPARK_NARROW=0
+DSPARK_FORCE_W=5
+
+# Pin RoCE busy-spin proxy to GB10 Cortex-X925 P-core (3.9 GHz, CPUs 5-9 & 15-19; TF_TP_PLAN_PIN=auto uses CPU 19).
+ROCE_CPU=18
+
+# Deferred R=1 / DSpark mHC coefficient launches + Blackwell DSMEM cluster split-K reduction (M=1..32).
+COEF_LATE=1
+LIN2_CLUSTER=1
