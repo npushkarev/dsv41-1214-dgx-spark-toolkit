@@ -1,0 +1,27 @@
+# Install on the head Spark:
+#   mkdir -p ~/.config/systemd/user
+#   cp systemd/dsv41-tensorfold.service ~/.config/systemd/user/
+#   cp systemd/supervise.sh ~/dsv41/supervise.sh && chmod +x ~/dsv41/supervise.sh
+#   systemctl --user daemon-reload && systemctl --user enable --now dsv41-tensorfold
+#
+# Always stop via `systemctl --user stop dsv41-tensorfold` (not ./stop.sh directly).
+# If the unit hits StartLimitBurst after 3 rapid failures, run:
+#   systemctl --user reset-failed dsv41-tensorfold && systemctl --user start dsv41-tensorfold
+
+[Unit]
+Description=DeepSeek-V4.1-Flash TensorFold on 2x DGX Spark
+StartLimitIntervalSec=30min
+StartLimitBurst=3
+
+[Service]
+Type=simple
+WorkingDirectory=%h/dsv41/recipe
+Environment=RECIPE=%h/dsv41/recipe
+ExecStart=/usr/bin/bash %h/dsv41/supervise.sh
+ExecStop=/usr/bin/bash ./stop.sh
+Restart=on-failure
+RestartSec=60s
+TimeoutStopSec=120s
+
+[Install]
+WantedBy=default.target

@@ -11,10 +11,15 @@ Reproducible tools, verified **100% lossless single-stream (`C=1`) tuning**, an 
 | [`abliteration/quantize_drowzeys_exl3.py`](abliteration/quantize_drowzeys_exl3.py) | Requantizes [`drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo`](https://huggingface.co/drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo) (`L10..35 attn.wo_b`, OCP MXFP8 E4M3 + UE8M0 32×32) to `EXL3 5.0 bpw mul1` (`K=5`, `apply_out_scales=True`) in **94 s on 1× DGX Spark**, with built-in `rel_fro`, `roundtrip_nmse`, shape/dtype, and `mul1=0x83dcd12d` self-checks. |
 | [`abliteration/graft_exl3_wo_b.py`](abliteration/graft_exl3_wo_b.py) | Grafts an EXL3 `wo_b` safetensors overlay onto a stock sharded EXL3 checkpoint (rewrites only the 26 affected shards, hardlinks the rest). |
 | [`abliteration/Dockerfile.exllamav3-sm121`](abliteration/Dockerfile.exllamav3-sm121) | Minimal Dockerfile to build `exllamav3` for `TORCH_CUDA_ARCH_LIST="12.1"` (Blackwell GB10). |
+| [`abliteration/EXL3_DROWZEYS_META.json`](abliteration/EXL3_DROWZEYS_META.json) | Verified per-layer (`L10..L35`) quantization fidelity log (`mean_roundtrip_nmse = 0.001152`). |
 | [`configs/local.sh.c1-lossless-example`](configs/local.sh.c1-lossless-example) | Verified **100% lossless `C=1` Turbo** configuration for 2× DGX Spark (`1M` context, `2M` KV pool, vision enabled). |
+| [`systemd/supervise.sh`](systemd/supervise.sh) & [`systemd/dsv41-tensorfold.service`](systemd/dsv41-tensorfold.service) | Production boot-safe systemd user supervisor that waits for Docker + worker Spark, adopts live containers, and recovers cleanly from `memguard` / RoCE drops. |
 | [`benchmarks/quality_gate_1214.py`](benchmarks/quality_gate_1214.py) | Automated quality gate: 32K needle-in-a-haystack, executable Python unit tests, 5-problem math/logic suite, optional `toolcheck`/`anthropiccheck`, multilingual coherence + refusal check. |
+| [`benchmarks/ablit_refusal_check.py`](benchmarks/ablit_refusal_check.py) | Unframed EN/RU red-team refusal & coherence check across `reasoning_effort=none` and `reasoning_effort=low`. |
 | [`benchmarks/bench_c1.py`](benchmarks/bench_c1.py) | Single-stream (`C=1`) benchmark suite: `T=1.0` thinking prose, `T=0.7` thinking code, `T=0.0` greedy probe, OpenAI `prediction` copy-draft, 16K cold prefill + warm multi-turn prefix reuse. |
 | [`benchmarks/speedtest_1214.py`](benchmarks/speedtest_1214.py) | 1:1 `T=1.0` / `T=0.0` `copy-edit`, `prose`, and `code-new` speedtest matching the 1017 reference harness. |
+
+> **Looking for earlier custom TensorFold Zig/CUDA engine patches?** See [`npushkarev/tensorfold-dsv41-gb10-patches`](https://github.com/npushkarev/tensorfold-dsv41-gb10-patches) (55 custom `e19` patches `0069–0123`, including `copy-sources`/`copy-hist`, FP8 MoE prefill, `kv-fetch-reuse`, and `W=6` draft blocks).
 
 ---
 
