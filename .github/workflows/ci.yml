@@ -36,7 +36,7 @@ jobs:
       - name: Install CPU torch & safetensors for grafter unit tests
         run: |
           pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch
-          pip install --no-cache-dir safetensors
+          pip install --no-cache-dir numpy safetensors
 
       - name: Run grafter unit tests
         run: |
