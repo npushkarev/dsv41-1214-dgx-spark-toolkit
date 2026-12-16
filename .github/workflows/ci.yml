@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Shell syntax check
+        run: |
+          bash -n abliteration/install_overlay.sh
+          bash -n systemd/supervise.sh
+          bash -n configs/local.sh.c1-lossless-example
+
+      - name: Python syntax & JSON validation
+        run: |
+          python3 -m py_compile abliteration/*.py benchmarks/*.py tests/*.py
+          python3 -c 'import json; d=json.load(open("abliteration/EXL3_DROWZEYS_META.json")); assert d["n_tensors"] == 104 and len(d["stats"]) == 26'
+
+      - name: Patch format check
+        run: |
+          for p in patches/*.patch; do
+            [ -e "$p" ] || continue
+            git apply --stat "$p"
+          done
+
+      - name: Install CPU torch & safetensors for grafter unit tests
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch
+          pip install --no-cache-dir safetensors
+
+      - name: Run grafter unit tests
+        run: |
+          python3 -m unittest discover -s tests -p "test_*.py" -v
