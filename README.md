@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/npushkarev/dsv41-1214-dgx-spark-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/npushkarev/dsv41-1214-dgx-spark-toolkit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![HF Full Checkpoint](https://img.shields.io/badge/HuggingFace-EXL3%202.9bpw--Ablit%20(Full)-orange)](https://huggingface.co/zerozik/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw-Ablit)
 [![HF Overlay](https://img.shields.io/badge/HuggingFace-EXL3%205.0bpw%20Overlay%20(651MB)-yellow)](https://huggingface.co/zerozik/DeepSeek-V4.1-Flash-1214-EXL3-mul1-wo_b-drowzeys-ablit)
+[![HF Benchmarks](https://img.shields.io/badge/HF%20Dataset-DGX%20Spark%20Benchmarks-green)](https://huggingface.co/datasets/zerozik/dsv41-1214-dgx-spark-benchmarks)
 
 Production companion toolkit for running **[DeepSeek-V4.1-Flash-1214](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks)** (`EXL3 v3 2.9bpw mul1`, 1M native context, vision) on **2× NVIDIA DGX Spark (`GB10`)** over dual-rail 200GbE ConnectX-7 RoCEv2:
 
@@ -60,7 +62,9 @@ Then point `MODEL_DIR` and `WORKER_MODEL_DIR` in `scripts/local.sh` to the gener
 
 ## 1. EXL3 `drowzeys λ=3.5` Evaluation Results (2× DGX Spark)
 
+- **Ready-to-run full EXL3 `2.9bpw-Ablit` checkpoint (`199 GiB`):** [`zerozik/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw-Ablit`](https://huggingface.co/zerozik/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw-Ablit)
 - **Pre-quantized overlay (`651 MB`, `gated: auto`):** [`zerozik/DeepSeek-V4.1-Flash-1214-EXL3-mul1-wo_b-drowzeys-ablit`](https://huggingface.co/zerozik/DeepSeek-V4.1-Flash-1214-EXL3-mul1-wo_b-drowzeys-ablit) · Upstream PR: [`drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo#1`](https://huggingface.co/drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo/discussions/1)
+- **Public benchmark dataset:** [`zerozik/dsv41-1214-dgx-spark-benchmarks`](https://huggingface.co/datasets/zerozik/dsv41-1214-dgx-spark-benchmarks)
 - **Quantization fidelity (`L10..L35`):** `mean_roundtrip_nmse = 0.001152` (range `0.001150–0.001157`), `mean_rel_fro(vs stock EXL3) = 0.07641`, `104/104` shapes/dtypes/`mul1` verified.
 
 ### A. 300-Generation Refusal & Consistency Evaluation (`100 prompts × 3 runs`)
