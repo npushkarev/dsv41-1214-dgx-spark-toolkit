@@ -10,10 +10,10 @@ Production companion toolkit for running **[DeepSeek-V4.1-Flash-1214](https://gi
 
 - **One-command `drowzeys λ=3.5` EXL3 `5.0 bpw mul1` overlay installer** (`651 MB` drop-in onto your existing stock checkpoint — no second 199 GiB download, no `exllamav3` build) + full MXFP8 → EXL3 requantizer (`94 s` on 1× Spark).
 - **Verified `300`-generation refusal & consistency evaluation** (`0/300` hard refusals, `0.0%` false refusals) + **61.5K-context multi-turn agentic coding benchmark**.
-- **100% lossless single-stream (`C=1`) Turbo + 4K Prefill config** verified on **`MiaAI-Lab v1.4.1 / v1.4.2`** with mandatory Intelligence Gate (`5/5` math, `50.5K` & `103K` 3-needle, executable Python, parallel tool calling):
-  - **`3,182 tok/s`** (`15.83 s`, **`+11.3%`** vs stock `v1.4.1`) on **50.5K cold prefill** · **`3,039 tok/s`** (`33.91 s`, `3/3` needles) on **103K cold prefill** (`0.495 s` warm reuse)
-  - **`70.0 tok/s`** greedy prose (`T=0`) · **`117.8 tok/s`** fresh code · **`121.3 tok/s`** executable Python codegen (`+8.3%`) · **`127.1 tok/s`** parallel tool calling · **`183.8–189.5 tok/s`** history code edit · **`210.9–215.8 tok/s`** OpenAI `prediction` copy-edit (`+3.3–5.7%`)
-  - **`6.54 GiB` head / `5.46 GiB` worker** free RAM (`+2.41 GiB` vs older `0074` baseline)
+- **100% lossless single-stream (`C=1`) Turbo + 4K Prefill config** verified on **`MiaAI-Lab v1.4.2 + patch 0094`** (NVIDIA GB10 driver `595.112.07`) with mandatory Intelligence Gate (`5/5` math, `50.5K` & `103K` 3-needle, executable Python, parallel tool calling):
+  - **`3,010–3,182 tok/s`** (`15.83–16.78 s`, **`+11.3%`** vs stock `v1.4.1`) on **50.5K cold prefill** (`0.346 s` warm reuse) · **`3,039 tok/s`** (`33.91 s`, `3/3` needles) on **103K cold prefill** (`0.495 s` warm reuse)
+  - **`71.6 tok/s`** greedy prose (`T=0`) · **`82.4 tok/s`** sampled RU prose (`T=1`) · **`120.5 tok/s`** fresh code · **`124.6 tok/s`** executable Python codegen (`+11.2%`) · **`130.1 tok/s`** parallel tool calling · **`189.6 tok/s`** history code edit · **`216.8 tok/s`** OpenAI `prediction` copy-edit (`+6.2%`)
+  - **`121 GiB` symmetric unified RAM on both Sparks** (`5.0–7.2 GiB` head / `5.9 GiB` worker free RAM at **`36 KiB` swap**, plus [`scripts/reclaim_kdump_ram.sh`](scripts/reclaim_kdump_ram.sh) to live-reclaim **`+2.125 GiB`** from `kdump-tools` without reboot)
 - **Upstream engine fixes:** RoCE `#158` boot barrier fix (**included in `MiaAI-Lab v1.4.1` as patch `0083`**) + new **`patch 0094`** ([PR #236](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/236)) fixing the `0026` multi-stream CUDA race under `PF_TBO=1 + PF_DENSE_FP8=1`.
 
 ---
@@ -50,6 +50,7 @@ Then point `MODEL_DIR` and `WORKER_MODEL_DIR` in `scripts/local.sh` to the gener
 | [`configs/local.sh.c1-lossless-example`](configs/local.sh.c1-lossless-example) | Verified **100% lossless `C=1` Turbo + 4K Prefill** profile for `MiaAI-Lab v1.4.1 / v1.4.2` (`PF_4K=1`, `GM_GU2=1`, `DENSE_PDL=1`, `HYBRID_SPARK=1`, `LOOKUP_MIN=3`, `ROCE_BLOCKS=8`, `L2PF_O_NO_IX=1`, `POOL_TOKENS=1572864`). |
 | [`systemd/supervise.sh`](systemd/supervise.sh) & [`systemd/dsv41-tensorfold.service`](systemd/dsv41-tensorfold.service) | Boot-safe systemd user supervisor (merged upstream in [MiaAI-Lab #172](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/172)). |
 | [`scripts/cleanup_caches.sh`](scripts/cleanup_caches.sh) | Safe `--dry-run` / `--apply` cleaner for stale `/prepared/<old-hash>` builds (`100 GB/node` each), legacy `1017` caches, and old `tensorfold-dsv41:*` tags across head + worker Sparks. |
+| [`scripts/reclaim_kdump_ram.sh`](scripts/reclaim_kdump_ram.sh) | Reclaims **`+2.125 GiB`** of unified LPDDR5X RAM reserved by `kdump-tools` (`crashkernel=1G-:2048M`) on DGX Spark nodes **live at runtime** (`/sys/kernel/kexec_crash_size`, zero reboot) and persists `crashkernel=1G-:0M` in GRUB. |
 | [`benchmarks/perf_intel_bench.py`](benchmarks/perf_intel_bench.py) | Unified **Performance + Intelligence Gate** A/B harness (`T=0/1` prose, fresh code, history & `prediction` edits, `50.5K` cold/warm prefill + `5/5` math, executable `IntervalMap`, parallel tool calls, `dup8`). |
 | [`benchmarks/stress_100k_needle.py`](benchmarks/stress_100k_needle.py) | `103K`-token cold prefill + 3-needle (`10% / 50% / 90%`) extraction + warm prefix-cache reuse verifier. |
 | [`benchmarks/quality_gate_1214.py`](benchmarks/quality_gate_1214.py) | Automated quality gate: 32K needle, executable Python unit tests, 5-problem math/logic suite, optional `toolcheck`/`anthropiccheck`. |
@@ -162,20 +163,20 @@ All numbers measured on **2× NVIDIA DGX Spark (`GB10`, `sm_121`, dual-rail 200G
 
 ### Before → After Verified Speeds (`C=1`, `INTEL_GATE = 100% PASS`)
 
-| Workload / Metric | Old `0074` Baseline | Stock `v1.4.1` Base | **`C=1` Lossless + 4K (`local.sh.c1-lossless-example`)** | Gain vs Base |
+| Workload / Metric | Old `0074` Baseline | Stock `v1.4.1` Base | **`v1.4.2 + 0094` (`595.112.07`, `local.sh.c1-lossless-example`)** | Gain vs Base |
 |---|---:|---:|---:|---|
-| **50.5K cold prefill** (`50,492 tok` + needle) | 3,002 tok/s (`16.82 s`) | 2,858 tok/s (`17.67 s`) | **3,182 tok/s (`15.83 s`)** | **`+11.3%`** vs `v1.4.1` (`+6.0%` vs `0074`) |
+| **50.5K cold prefill** (`50,492 tok` + needle) | 3,002 tok/s (`16.82 s`) | 2,858 tok/s (`17.67 s`) | **3,010–3,182 tok/s (`15.83–16.78 s`)** | **up to `+11.3%`** vs `v1.4.1` |
 | **103K cold prefill** (`103,043 tok`, 3 needles) | — | — | **3,039 tok/s (`33.91 s`, 3/3 needles)** | **`+8.1%`** vs `PF_TBO=1` (`2,812 tok/s`) |
-| **50.5K / 103K warm prefix cache reuse** | — | 0.40 s (`99.9%` hit) | **0.41 s (50.5K) / 0.495 s (103K)** | **`~38–68×`** TTFT speedup |
-| **Greedy prose (`T=0.0`, 512 tok)** | 68.14 tok/s | 68.93 tok/s | **70.0 tok/s srv** (`69.77` cli) | **`+2.7%`** |
-| **Sampled prose RU (`T=1.0`, 512 tok)** | 73.43 tok/s | 72.74 tok/s | **71.2–78.6 tok/s** *(74.6 avg)* | `+2.5%` |
-| **Fresh code generation (`T=0.0`, 768 tok)** | 116.18 tok/s | 117.75 tok/s | **117.8–118.1 tok/s** | `+1.4%` |
-| **Agentic history code edit (`T=0.0`, no `prediction`)** | 181.70 tok/s | 182.85 tok/s | **183.8–189.5 tok/s** *(189.5 w/ `PREFILL_PIECES=1`)* | `+1.2–4.3%` |
-| **OpenAI `prediction` code edit (`T=0.0`, 733 tok)** | — | 204.22 tok/s | **210.9–215.8 tok/s** | **`+3.3–5.7%`** |
-| **Executable Python codegen (`IntervalMap` + tests)** | ~112 tok/s | ~114 tok/s | **121.3 tok/s** (`PASS`) | **`+8.3%`** |
-| **Parallel tool calling (`2` tools strict JSON)** | — | ~120 tok/s | **127.1 tok/s** (`PASS`) | **`+5.9%`** |
-| **Math / logic reasoning (`5/5`, `effort=low`)** | 5/5 PASS | 5/5 PASS | **5/5 PASS (`93–131 tok/s`)** | **`+4–16%`** |
-| **Idle `MemAvailable` (head / worker)** | 4.13 GiB / — | 6.15 / 4.86 GiB | **6.54 / 5.46 GiB** (`4.18 GiB` min during 4K prefill) | **`+2.41 GiB`** free RAM |
+| **50.5K / 103K warm prefix cache reuse** | — | 0.40 s (`99.9%` hit) | **0.346 s (50.5K) / 0.495 s (103K)** | **`~48–68×`** TTFT speedup |
+| **Greedy prose (`T=0.0`, 512 tok)** | 68.14 tok/s | 68.93 tok/s | **71.6 tok/s srv** (`71.40` cli, `0.18 s` TTFT) | **`+5.1%`** vs `0074` (`+3.9%` vs `v1.4.1`) |
+| **Sampled prose RU (`T=1.0`, 512 tok)** | 73.43 tok/s | 72.74 tok/s | **82.4 tok/s srv** (`81.12` cli) | **`+13.3%`** |
+| **Fresh code generation (`T=0.0`, 768 tok)** | 116.18 tok/s | 117.75 tok/s | **120.5 tok/s** (`120.47` cli) | **`+3.7%`** |
+| **Agentic history code edit (`T=0.0`, no `prediction`)** | 181.70 tok/s | 182.85 tok/s | **189.6 tok/s** (`189.49` cli) | **`+4.3%`** |
+| **OpenAI `prediction` code edit (`T=0.0`, 733 tok)** | — | 204.22 tok/s | **216.8 tok/s srv** (`211.3` cli) | **`+6.2%`** |
+| **Executable Python codegen (`IntervalMap` + tests)** | ~112 tok/s | ~114 tok/s | **124.6 tok/s** (`PASS`) | **`+11.2%`** |
+| **Parallel tool calling (`2` tools strict JSON)** | — | ~120 tok/s | **130.1 tok/s** (`PASS`) | **`+8.4%`** |
+| **Math / logic reasoning (`5/5`, `effort=low`)** | 5/5 PASS | 5/5 PASS | **5/5 PASS (`96–135 tok/s`)** | **`+7–19%`** |
+| **`MemAvailable` & Swap (`121 GiB` symmetric)** | 4.13 GiB / — | 6.15 / 4.86 GiB | **5.0–7.2 / 5.9 GiB (`36 KiB` swap)** | **`+2.125 GiB`** worker RAM reclaimed |
 
 > **Multi-user (`C≥2`) tip:** If you serve concurrent requests where decode latency during long prefill matters more than single-request prefill speed, keep `PREFILL_PIECES=1` and omit `PF_4K/GM_GU2` (`exp8` profile: `3,002 tok/s` 50.5K prefill, `189.5 tok/s` `history_edit`, `215.8 tok/s` `pred_edit`, `121.0` `code_exec`, `126.7` `tool_call`).
 

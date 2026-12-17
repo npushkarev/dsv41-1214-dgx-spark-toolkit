@@ -1,15 +1,19 @@
 # 2x NVIDIA DGX Spark (GB10, dual-rail 200GbE ConnectX-7 RoCEv2)
 # C=1 Single-Stream 100% Lossless Low-Latency + 4K Prefill Profile for DeepSeek-V4.1-Flash-1214
 #
-# Tested against MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks (v1.4.1 / v1.4.2, TensorFold 83b5b7f1)
+# Tested against MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks (v1.4.2 + patch 0094, GB10 driver 595.112.07)
 # with mandatory Performance + Intelligence Gate (5/5 math, 50.5K needle, 103K 3-needle, IntervalMap exec,
 # parallel tool calling, dup8=0.0):
-#   - 50.5K cold prefill : 3,182 tok/s (15.83 s, +11.3% vs stock v1.4.1)
+#   - 50.5K cold prefill : 3,010-3,182 tok/s (15.83-16.78 s, +11.3% vs stock v1.4.1; warm hit 0.346 s)
 #   - 103K cold prefill  : 3,039 tok/s (33.91 s, 3/3 needles verbatim; warm hit 0.495 s)
-#   - Greedy prose (T=0) : 70.0 tok/s server / 69.8 client (+2.7%)
-#   - Code new (T=0)     : 117.8 tok/s | code_exec (IntervalMap): 121.3 tok/s (+8.3%)
-#   - History edit (T=0) : 183.8-189.5 tok/s | OpenAI prediction edit: 210.9-215.8 tok/s (+3.3-5.7%)
-#   - Parallel tool call : 127.1 tok/s | MemAvailable: 6.54 GiB head / 5.46 GiB worker
+#   - Greedy prose (T=0) : 71.6 tok/s server / 71.4 client | Sampled RU prose (T=1): 82.4 tok/s
+#   - Code new (T=0)     : 120.5 tok/s | code_exec (IntervalMap): 124.6 tok/s (+11.2%)
+#   - History edit (T=0) : 189.6 tok/s | OpenAI prediction edit: 216.8 tok/s (+6.2%)
+#   - Parallel tool call : 130.1 tok/s | MemAvailable: 5.0-7.2 GiB head / 5.9 GiB worker (121 GiB symmetric, 36 KiB swap)
+#
+# Tip: if one of your Sparks shows 119 GiB total RAM instead of 121 GiB (`free -h`), run:
+#   ./scripts/reclaim_kdump_ram.sh --worker user@10.10.0.1 --apply
+# to reclaim +2.125 GiB of unified LPDDR5X RAM reserved by kdump-tools (`crashkernel=1G-:2048M`) live without reboot.
 #
 # Copy to scripts/local.sh, adjust WORKER / FABRIC_PEER / MODEL_DIR, and run ./scripts/prepare.sh
 # once (compiles 9 4096-row Triton AOT cubins for PF_4K=1).

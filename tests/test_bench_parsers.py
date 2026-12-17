@@ -68,6 +68,31 @@ class TestBenchParsersAndCleanup(unittest.TestCase):
             self.assertFalse(legacy.exists())
             self.assertTrue(new_hash.exists())
 
+    def test_reclaim_kdump_ram_dry_run_and_apply(self):
+        script = ROOT / "scripts" / "reclaim_kdump_ram.sh"
+        import os
+        with tempfile.TemporaryDirectory() as td:
+            crash_file = Path(td) / "kexec_crash_size"
+            grub_file = Path(td) / "kdump-tools.cfg"
+            crash_file.write_text("2281701376\n")
+            grub_file.write_text('GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT crashkernel=1G-:2048M"\n')
+            env = {
+                **os.environ,
+                "CRASH_SIZE_PATH": str(crash_file),
+                "KDUMP_GRUB_CFG": str(grub_file),
+                "NO_SUDO": "1",
+            }
+
+            r_dry = subprocess.run(["bash", str(script)], capture_output=True, text=True, env=env, check=True)
+            self.assertIn("[DRY-RUN]", r_dry.stdout)
+            self.assertEqual(crash_file.read_text().strip(), "2281701376")
+            self.assertIn("2048M", grub_file.read_text())
+
+            r_apply = subprocess.run(["bash", str(script), "--apply"], capture_output=True, text=True, env=env, check=True)
+            self.assertIn("[RECLAIMED]", r_apply.stdout)
+            self.assertEqual(crash_file.read_text().strip(), "0")
+            self.assertIn("crashkernel=1G-:0M", grub_file.read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

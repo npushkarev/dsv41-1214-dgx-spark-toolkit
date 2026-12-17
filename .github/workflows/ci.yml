@@ -22,6 +22,7 @@ jobs:
         run: |
           bash -n abliteration/install_overlay.sh
           bash -n scripts/cleanup_caches.sh
+          bash -n scripts/reclaim_kdump_ram.sh
           bash -n systemd/supervise.sh
           bash -n configs/local.sh.c1-lossless-example
 
