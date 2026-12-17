@@ -8,8 +8,11 @@ Production companion toolkit for running **[DeepSeek-V4.1-Flash-1214](https://gi
 
 - **One-command `drowzeys λ=3.5` EXL3 `5.0 bpw mul1` overlay installer** (`651 MB` drop-in onto your existing stock checkpoint — no second 199 GiB download, no `exllamav3` build) + full MXFP8 → EXL3 requantizer (`94 s` on 1× Spark).
 - **Verified `300`-generation refusal & consistency evaluation** (`0/300` hard refusals, `0.0%` false refusals) + **61.5K-context multi-turn agentic coding benchmark**.
-- **100% lossless single-stream (`C=1`) Turbo config** updated for **`MiaAI-Lab v1.4`** (`MEMGUARD_GIB=2.0`, `POOL_TOKENS=1.5M`, `SPARK_ATTIC=auto`, `ROCE_CPU=18` P-core pinning).
-- **Battle-tested RoCE `#158` fix (`patch 0079`)** resolving first-prefill `PoolExhausted` on skewed boots (independently confirmed on a second 2× OEM DGX Spark pair).
+- **100% lossless single-stream (`C=1`) Turbo + 4K Prefill config** verified on **`MiaAI-Lab v1.4.1 / v1.4.2`** with mandatory Intelligence Gate (`5/5` math, `50.5K` & `103K` 3-needle, executable Python, parallel tool calling):
+  - **`3,182 tok/s`** (`15.83 s`, **`+11.3%`** vs stock `v1.4.1`) on **50.5K cold prefill** · **`3,039 tok/s`** (`33.91 s`, `3/3` needles) on **103K cold prefill** (`0.495 s` warm reuse)
+  - **`70.0 tok/s`** greedy prose (`T=0`) · **`117.8 tok/s`** fresh code · **`121.3 tok/s`** executable Python codegen (`+8.3%`) · **`127.1 tok/s`** parallel tool calling · **`183.8–189.5 tok/s`** history code edit · **`210.9–215.8 tok/s`** OpenAI `prediction` copy-edit (`+3.3–5.7%`)
+  - **`6.54 GiB` head / `5.46 GiB` worker** free RAM (`+2.41 GiB` vs older `0074` baseline)
+- **Upstream engine fixes:** RoCE `#158` boot barrier fix (**included in `MiaAI-Lab v1.4.1` as patch `0083`**) + new **`patch 0094`** ([PR #236](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/236)) fixing the `0026` multi-stream CUDA race under `PF_TBO=1 + PF_DENSE_FP8=1`.
 
 ---
 
@@ -40,9 +43,12 @@ Then point `MODEL_DIR` and `WORKER_MODEL_DIR` in `scripts/local.sh` to the gener
 | [`abliteration/quantize_drowzeys_exl3.py`](abliteration/quantize_drowzeys_exl3.py) | Requantizes [`drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo`](https://huggingface.co/drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo) (`L10..35 attn.wo_b`, OCP MXFP8 E4M3 + UE8M0 32×32) to `EXL3 5.0 bpw mul1` (`K=5`, `apply_out_scales=True`) in **94 s on 1× DGX Spark**. |
 | [`abliteration/Dockerfile.exllamav3-sm121`](abliteration/Dockerfile.exllamav3-sm121) | Minimal Dockerfile to build `exllamav3` for `TORCH_CUDA_ARCH_LIST="12.1"` (Blackwell GB10) if reproducing from FP8. |
 | [`abliteration/EXL3_DROWZEYS_META.json`](abliteration/EXL3_DROWZEYS_META.json) | Verified per-layer (`L10..L35`) quantization fidelity log (`mean_roundtrip_nmse = 0.001152`). |
-| [`patches/0079-dsv41-0079-roce-boot-barrier-and-agreement-check.patch`](patches/0079-dsv41-0079-roce-boot-barrier-and-agreement-check.patch) | Drop-in fix for [MiaAI-Lab #158](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/issues/158) (RoCE first-prefill `PoolExhausted` on skewed boots; backport of [TensorFold #8461](https://github.com/ashhart/TensorFold/pull/8461), applies cleanly onto `v1.4` `0001–0078`). |
-| [`configs/local.sh.c1-lossless-example`](configs/local.sh.c1-lossless-example) | Verified **100% lossless `C=1` Turbo** profile for `MiaAI-Lab v1.4` (`MEMGUARD_GIB=2.0`, `POOL_TOKENS=1572864`, `SPARK_ATTIC=auto`, `ROCE_CPU=18`). |
+| [`patches/0094-dsv41-0094-per-stream-pfd-fp8-scratch.patch`](patches/0094-dsv41-0094-per-stream-pfd-fp8-scratch.patch) | Fixes multi-stream CUDA data race in upstream `0026` (`pfd_fp8_scratch`) under `PF_TBO=1 + PF_DENSE_FP8=1` ([MiaAI-Lab PR #236](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/236), verified up to `103K` 3-needle). |
+| [`patches/0079-dsv41-0079-roce-boot-barrier-and-agreement-check.patch`](patches/0079-dsv41-0079-roce-boot-barrier-and-agreement-check.patch) | Backport of [TensorFold #8461](https://github.com/ashhart/TensorFold/pull/8461) for `v1.4` (`0001–0078`) fixing [MiaAI-Lab #158](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/issues/158) (**included in `MiaAI-Lab v1.4.1+` as `0083`**). |
+| [`configs/local.sh.c1-lossless-example`](configs/local.sh.c1-lossless-example) | Verified **100% lossless `C=1` Turbo + 4K Prefill** profile for `MiaAI-Lab v1.4.1 / v1.4.2` (`PF_4K=1`, `GM_GU2=1`, `DENSE_PDL=1`, `HYBRID_SPARK=1`, `LOOKUP_MIN=3`, `ROCE_BLOCKS=8`, `L2PF_O_NO_IX=1`, `POOL_TOKENS=1572864`). |
 | [`systemd/supervise.sh`](systemd/supervise.sh) & [`systemd/dsv41-tensorfold.service`](systemd/dsv41-tensorfold.service) | Boot-safe systemd user supervisor (merged upstream in [MiaAI-Lab #172](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/172)). |
+| [`benchmarks/perf_intel_bench.py`](benchmarks/perf_intel_bench.py) | Unified **Performance + Intelligence Gate** A/B harness (`T=0/1` prose, fresh code, history & `prediction` edits, `50.5K` cold/warm prefill + `5/5` math, executable `IntervalMap`, parallel tool calls, `dup8`). |
+| [`benchmarks/stress_100k_needle.py`](benchmarks/stress_100k_needle.py) | `103K`-token cold prefill + 3-needle (`10% / 50% / 90%`) extraction + warm prefix-cache reuse verifier. |
 | [`benchmarks/quality_gate_1214.py`](benchmarks/quality_gate_1214.py) | Automated quality gate: 32K needle, executable Python unit tests, 5-problem math/logic suite, optional `toolcheck`/`anthropiccheck`. |
 | [`benchmarks/ablit_refusal_check.py`](benchmarks/ablit_refusal_check.py) | Quick EN/RU refusal & coherence smoke verifier (`effort=none` & `low`). |
 | [`benchmarks/bench_c1.py`](benchmarks/bench_c1.py) & [`benchmarks/speedtest_1214.py`](benchmarks/speedtest_1214.py) | Single-stream (`C=1`) throughput, `prediction` copy-draft, 16K prefill, and multi-turn prefix-cache benchmarks. |
@@ -117,59 +123,73 @@ docker run --rm --gpus all --ipc=host --network none \
 
 ---
 
-## 2. Fixing RoCE First-Prefill `PoolExhausted` on Skewed Boots (`patch 0079`)
+## 2. Engine Bugfixes (`0083` Merged in `v1.4.1`, `0094` PR `#236`)
 
-If your 2× DGX Spark pair boots with >120 s load skew between ranks (e.g. warm vs cold page cache) and fails every first request on `COMM_BACKEND=roce` with `operation 7 failed (PoolExhausted)` while `nccl` or `DRAFTS=0` works ([MiaAI-Lab #158](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/issues/158)):
+### A. Per-Stream `pfd_fp8_scratch` Under `PF_TBO=1` (`patch 0094`)
 
-- **Root cause:** `sg.Sessions.init()` and `dspark_dev.initFull()` issue 4-byte RoCE `Agreement` collectives **before** `comm.barrier()`, tripping `tp_roce`'s 120 s GPU spin timeout and poisoning `a.state[2] = 1`; `Agreement` never called `comm.check()`, so `pool_growth.reserve()` downloaded `[0, 0]` and misreported `PoolExhausted`.
-- **Drop-in patch until upstream merges:** copy [`patches/0079-dsv41-0079-roce-boot-barrier-and-agreement-check.patch`](patches/0079-dsv41-0079-roce-boot-barrier-and-agreement-check.patch) into `zig/patches-upstream/` of `MiaAI-Lab v1.4` (`0001–0078`) and rebuild (`./scripts/prepare.sh`).
-- **Independently verified on a second 2× OEM DGX Spark pair** by `@Majestic81` ([TensorFold #8461](https://github.com/ashhart/TensorFold/pull/8461)): `56.63 tok/s` single-stream / `120.81 tok/s` 4-stream on RoCE (vs `32.7 / 56.2` on NCCL), 72-request agentic load with **0 failures and 0 engine error lines**.
+During A/B prefill testing, `PF_TBO=1` (two-batch overlap) with `PF_DENSE_FP8=1` (default) consistently corrupted 50.5K prefill KV caches into `<｜begin▁of▁sentence｜>` token-0 loops:
+
+- **Root cause:** upstream `0026-pfdense-fp8-qmma-mul1.patch` allocated a single global `pfd_fp8_scratch.buf` shared across all CUDA streams (and freed it without `s.synchronize()` when growing past 16 MiB). Under `PF_TBO=1`, micro-batch A (`main` stream) and micro-batch B (`side` stream) concurrently overwrote each other's FP8 activation/scale scratch mid-GEMM.
+- **Causal proof:** disabling `PF_DENSE_FP8=0` immediately restored `needle=PASS`; replacing the global scratch with an 8-slot per-stream table + stream-sync-before-free ([`patches/0094-dsv41-0094-per-stream-pfd-fp8-scratch.patch`](patches/0094-dsv41-0094-per-stream-pfd-fp8-scratch.patch), [MiaAI-Lab PR #236](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/236)) restored **`100% PASS`** on both **50.5K** (`2,876 tok/s`) and **103K 3-needle** (`2,812 tok/s`, `3/3` needles verbatim).
+- **Important benchmark finding:** once uncorrupted MoE routing is restored, `PF_TBO=1` (`2,876 tok/s`) is slower than `PF_4K=1 + GM_GU2=1` (**`3,182 tok/s`**, **`+10.7%` faster**), so our winning `local.sh` uses `PF_4K=1 + GM_GU2=1` while `0094` makes `PF_TBO=1` safe whenever opted in.
+
+### B. RoCE First-Prefill `PoolExhausted` on Skewed Boots (`0083` in `v1.4.1+` / `0079` for `v1.4`)
+
+Fixed [MiaAI-Lab #158](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/issues/158) (first-request `operation 7 failed (PoolExhausted)` on `COMM_BACKEND=roce` when ranks boot >120 s apart):
+
+- **Root cause:** `sg.Sessions.init()` and `dspark_dev.initFull()` issued 4-byte RoCE `Agreement` collectives **before** `comm.barrier()`, tripping `tp_roce`'s 120 s GPU spin timeout and poisoning `a.state[2] = 1`; `Agreement` never called `comm.check()`, so `pool_growth.reserve()` downloaded `[0, 0]` and misreported `PoolExhausted`.
+- **Status:** **Included in `MiaAI-Lab v1.4.1+`** as `0083-dsv41-0083-roce-boot-barrier-and-agreement-check.patch` (backport [`patches/0079-dsv41-0079-roce-boot-barrier-and-agreement-check.patch`](patches/0079-dsv41-0079-roce-boot-barrier-and-agreement-check.patch) kept for older `v1.4` installs). Independently verified on a second 2× OEM DGX Spark pair by `@Majestic81` ([TensorFold #8461](https://github.com/ashhart/TensorFold/pull/8461)): `56.63 tok/s` `C=1` / `120.81 tok/s` `C=4` on RoCE (vs `32.7 / 56.2` on NCCL), 72-request agentic run with **0 failures**.
 
 ---
 
-## 3. 2× DGX Spark (`GB10`) C=1 100% Lossless Turbo Benchmarks
+## 3. 2× DGX Spark (`GB10`) C=1 100% Lossless Speed Benchmarks (`v1.4.1 / v1.4.2`)
 
-All tests run on **2× NVIDIA DGX Spark (`GB10`, 200GbE dual-rail CX7 RoCEv2)**, `CONTEXT=1048576`, `VISION=1`.
+All numbers measured on **2× NVIDIA DGX Spark (`GB10`, `sm_121`, dual-rail 200GbE CX7 RoCEv2)**, `CONTEXT=1048576`, `VISION=1`, using [`benchmarks/perf_intel_bench.py`](benchmarks/perf_intel_bench.py) (full CUDA-graph warmup pass followed by timed SSE run + mandatory Intelligence Gate) and [`benchmarks/stress_100k_needle.py`](benchmarks/stress_100k_needle.py).
 
 ### Winning Lossless Configuration (`configs/local.sh.c1-lossless-example`)
-- `PARALLEL=2` + `SESSION_SLOTS=1` + `SESSION_RAM_MIB=512` (multi-slot prefix cache is built into `MiaAI-Lab main`)
-- `POOL_TOKENS=1572864` (1.5M `v1.4` default, `+0.88 GiB/rank` headroom while keeping 1M per-stream context; optionally `2097152` with `SPARK_ATTIC=auto`)
-- `MEMGUARD_GIB=2.0` (matches `FLOOR_HARD_GIB=2.0`; prevents false `Exit 137` kills on `2.46 GiB` transient dips during 100K+ bursts)
-- `EMC=0`, `EXPERT_TOPP=0.85`
-- `MHC_PROJ_MIN_ROWS=2` (enables 0059 fused deferred `proj_coef` on 2..5-row `C=1` verify)
-- `DSPARK_NARROW=0` + `DSPARK_FORCE_W=5` (removes `W=3` narrow throttle for `C=1`)
-- `ROCE_CPU=18` (pins RoCE busy-spin proxy to `3.9 GHz` Cortex-X925 P-core; GB10 CPUs `0-4, 10-14` are `2.8 GHz` A725 E-cores, CPUs `5-9, 15-19` are `3.9 GHz` X925 P-cores, and `TF_TP_PLAN_PIN=auto` takes CPU `19`)
-- `COEF_LATE=1` + `LIN2_CLUSTER=1` (`calib-zig`: draft `3.49 ms`, verify `1/2/4/6/8/16` rows = **`20.9 / 25.8 / 32.0 / 39.3 / 46.2 / 61.4 ms`**)
+- **Base `v1.4.1+` Turbo:** `PARALLEL=2`, `SESSION_SLOTS=1`, `SESSION_RAM_MIB=512`, `POOL_TOKENS=1572864`, `MEMGUARD_GIB=2.0`, `EMC=0`, `EXPERT_TOPP=0.85`, `MHC_PROJ_MIN_ROWS=2`, `DSPARK_NARROW=0`, `DSPARK_FORCE_W=5`, `ROCE_CPU=18`, `COEF_LATE=1`, `LIN2_CLUSTER=1`
+- **Verified `v1.4.1 / v1.4.2` A/B Winners:**
+  - `HYBRID_SPARK=1` — 32-row copy-drafting + Cohere logistic prior + Contains tail (`+4–16%` math reasoning, `+5%` `code_exec`)
+  - `LOOKUP_MIN=3` — 3-token suffix lookup trigger (`+3%` OpenAI `prediction` copy-edit & greedy prose)
+  - `ROCE_BLOCKS=8` + `L2PF_O_NO_IX=1` — 8-block RoCE allreduce + skip O-proj indexer L2 prefetch (`+2.5%` prose `T=0/1`)
+  - `DENSE_PDL=1` — Blackwell `sm_121` Programmatic Dependent Launch (`+5 tok/s` `pred_edit`, `+2 tok/s` `history_edit` / `code_exec`)
+  - `PF_4K=1` + `PF_WS_SHARE=1` + `GM_GU2=1` + `PREFILL_PIECES=0` — 4096-row prefill tiles + 128-member `x3gm` GU2 gate/up (`+11.3%` on 50.5K prefill, `3,039 tok/s` on 103K prefill)
 
-### Measured Results (`C=1`, Single Stream)
+### Before → After Verified Speeds (`C=1`, `INTEL_GATE = 100% PASS`)
 
-| Workload | 1214 Stock Default | **1214 Lossless C=1 Turbo** | Notes |
-|---|---:|---:|---|
-| `T=1.0` prose (RU, 1:1 test) | 69.9 tok/s | **72.2 tok/s** | `+3.3%`, lossless |
-| `T=1.0` prose + `thinking=high` | 58.9 tok/s | **59.8 tok/s** | 3-prompt avg, `768` tok |
-| `T=0.0` greedy text (`none`) | 71.1 tok/s | **72.8 tok/s** (`80.2` RU) | low-variance kernel probe |
-| `T=0.7` code + `thinking=med` | — | **93.1 tok/s** | Rust + Python asyncio |
-| `T=1.0` `code-new` (1:1 test) | ~103 tok/s | **111.2 tok/s** | beats 1017 e19 (`111.0`) |
-| `T=0.0` `code-new` (1:1 test) | 103.5 tok/s | **116.7 tok/s** | `+12.8%` vs default |
-| `T=1.0` `copy-edit` (1:1 test) | — | **178.1 tok/s** | `3125` out tok |
-| `T=0.0` `copy-edit` (1:1 test) | ~175 tok/s | **182.9 tok/s** | beats 1017 e19 (`173.4`) |
-| OpenAI `prediction` copy-draft (warm) | — | **192.6 tok/s** | `ttft 0.196 s` |
-| `16K` cold prefill | ~3000 tok/s | **3,008 tok/s** | `12.3K` tok in `4.09 s` |
-| `16K–61K` multi-turn prefix reuse | `4.1–20 s` (`0%` cached) | **`0.35–0.67 s` (`99.3–99.7%` cached)** | **~12–30× TTFT speedup** |
-| Post-bench `MemAvailable` (head / worker) | — | **4.65 GiB / 4.26 GiB** | zero floor warnings |
+| Workload / Metric | Old `0074` Baseline | Stock `v1.4.1` Base | **`C=1` Lossless + 4K (`local.sh.c1-lossless-example`)** | Gain vs Base |
+|---|---:|---:|---:|---|
+| **50.5K cold prefill** (`50,492 tok` + needle) | 3,002 tok/s (`16.82 s`) | 2,858 tok/s (`17.67 s`) | **3,182 tok/s (`15.83 s`)** | **`+11.3%`** vs `v1.4.1` (`+6.0%` vs `0074`) |
+| **103K cold prefill** (`103,043 tok`, 3 needles) | — | — | **3,039 tok/s (`33.91 s`, 3/3 needles)** | **`+8.1%`** vs `PF_TBO=1` (`2,812 tok/s`) |
+| **50.5K / 103K warm prefix cache reuse** | — | 0.40 s (`99.9%` hit) | **0.41 s (50.5K) / 0.495 s (103K)** | **`~38–68×`** TTFT speedup |
+| **Greedy prose (`T=0.0`, 512 tok)** | 68.14 tok/s | 68.93 tok/s | **70.0 tok/s srv** (`69.77` cli) | **`+2.7%`** |
+| **Sampled prose RU (`T=1.0`, 512 tok)** | 73.43 tok/s | 72.74 tok/s | **71.2–78.6 tok/s** *(74.6 avg)* | `+2.5%` |
+| **Fresh code generation (`T=0.0`, 768 tok)** | 116.18 tok/s | 117.75 tok/s | **117.8–118.1 tok/s** | `+1.4%` |
+| **Agentic history code edit (`T=0.0`, no `prediction`)** | 181.70 tok/s | 182.85 tok/s | **183.8–189.5 tok/s** *(189.5 w/ `PREFILL_PIECES=1`)* | `+1.2–4.3%` |
+| **OpenAI `prediction` code edit (`T=0.0`, 733 tok)** | — | 204.22 tok/s | **210.9–215.8 tok/s** | **`+3.3–5.7%`** |
+| **Executable Python codegen (`IntervalMap` + tests)** | ~112 tok/s | ~114 tok/s | **121.3 tok/s** (`PASS`) | **`+8.3%`** |
+| **Parallel tool calling (`2` tools strict JSON)** | — | ~120 tok/s | **127.1 tok/s** (`PASS`) | **`+5.9%`** |
+| **Math / logic reasoning (`5/5`, `effort=low`)** | 5/5 PASS | 5/5 PASS | **5/5 PASS (`93–131 tok/s`)** | **`+4–16%`** |
+| **Idle `MemAvailable` (head / worker)** | 4.13 GiB / — | 6.15 / 4.86 GiB | **6.54 / 5.46 GiB** (`4.18 GiB` min during 4K prefill) | **`+2.41 GiB`** free RAM |
 
-### Documented Negative Results (Avoid These on C=1 GB10!)
+> **Multi-user (`C≥2`) tip:** If you serve concurrent requests where decode latency during long prefill matters more than single-request prefill speed, keep `PREFILL_PIECES=1` and omit `PF_4K/GM_GU2` (`exp8` profile: `3,002 tok/s` 50.5K prefill, `189.5 tok/s` `history_edit`, `215.8 tok/s` `pred_edit`, `121.0` `code_exec`, `126.7` `tool_call`).
+
+### Documented Negative Results (A/B Rejected on GB10)
 
 | Knob Tested | Observed Impact | Why Rejected |
 |---|---|---|
+| `PF_TBO=1` (before `0094`) | **Corrupted 50.5K prefill** (`needle=False`, token-0 loop) | Multi-stream CUDA race in `0026`'s global `pfd_fp8_scratch` (fixed by `0094`) |
+| `PF_TBO=1` (after `0094`) | `2,876 tok/s` (50.5K) / `2,812 tok/s` (103K), **PASS** | Uncorrupted `PF_TBO=1` is `-3.8%` vs 2K and `-9.6%` vs `PF_4K=1 + GM_GU2=1` |
+| `PF_OVERLAP=2 + PF_OVERLAP_SITE=1` | `2,924 tok/s` vs `2,999 tok/s` (`-2.5%` prefill) | Net regression on 50.5K cold prefill |
+| `HYBRID_MAX_ROWS=64` | `history_edit` dipped `185 → 181 tok/s`, `pred_edit` flat | Default `32`-row Hybrid Spark cap is the GB10 sweet spot |
+| `DRAFT_TEMP_SCALE=0.85 + DRAFT_TEMP_ADAPT=1` | `prose_t1_ru` dipped `72.7 → 70.3 tok/s` | Hurt sampled prose throughput |
 | `PARALLEL=1` | Disables `MARKOV_FP8` / `slot_drafts` | `sv.slot_drafts=false` when `slots == 1`; use `PARALLEL=2` |
 | `EMC=1` | **`-9.1%` prose, `-15.3%` code** | Patch `0047` disables `MARKOV_FULL` + `MARKOV_FP8` under `EMC=1` |
 | `EXPERT_TOPP=0.80` | Slower on `T=1.0` prose (`70.7` vs `72.4`) | Also failed 16K instruction-following test (`0.85` passes 100%) |
 | `L2PF_PACE_GBPS=185` | **`-13%` on copy-draft** (`190 → 165 tok/s`) | `+15%` latency regression on 12–16-row verify; keep `150` |
-| `DENSE_PDL=1` | `+0.9..2.8 ms` slower on verify `6..16` | Keep `0` |
 | `DS_EXPERT_TOPP=0.78 MODE=3` | `0 ms` draft saving, `-5%` acceptance | Keep off |
 | `MEMGUARD_GIB=2.5` (with 2M pool) | False `Exit 137` kill at `2461 MiB` | Align `MEMGUARD_GIB=2.0` with `FLOOR_HARD_GIB=2.0` |
-| `SESSION_RAM_MIB=1024` | Drops head `MemAvailable` to `3.82 GiB` | Triggers floor warning; `512` keeps `4.65–6.26 GiB` free |
+| `SESSION_RAM_MIB=1024` | Drops head `MemAvailable` to `3.82 GiB` | Triggers floor warning; `512` keeps `5.5–6.5 GiB` free |
 
 ---
 
@@ -177,19 +197,20 @@ All tests run on **2× NVIDIA DGX Spark (`GB10`, 200GbE dual-rail CX7 RoCEv2)**,
 
 | Repo | PR | Summary | Status |
 |---|---|---|---|
+| `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#236](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/236) | Patch `0094`: per-stream `pfd_fp8_scratch` fixing `0026` multi-stream race under `PF_TBO=1` | Open (103K 3-needle verified) |
+| `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#200](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/200) | RoCE `#158` boot barrier & `Agreement` check | **Included in `v1.4.1` (`0083`)** |
+| `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#172](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/172) | Boot-safe `systemd/supervise.sh` wrapper | **Merged** |
+| `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#171](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/171) | Verified `C=1` lossless `local.sh` example & GB10 P-core docs | Open (`CLEAN`) |
 | `ashhart/TensorFold` | [#8461](https://github.com/ashhart/TensorFold/pull/8461) | RoCE boot barrier before session/draft collectives + `Agreement`/launch failure checks | Open (7/7 CI green, 2× OEM Spark verified) |
 | `ashhart/TensorFold` | [#8395](https://github.com/ashhart/TensorFold/pull/8395) | `TF_TP_ROCE_CPU=auto` hybrid P-core selection (avoids `TF_TP_PLAN_PIN`) | Open (7/7 CI green) |
 | `ashhart/TensorFold` | [#8410](https://github.com/ashhart/TensorFold/pull/8410) | `json_copy` unit tests & edge-case coverage | Open (7/7 CI green) |
-| `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#172](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/172) | Boot-safe `systemd/supervise.sh` wrapper | **Merged** |
-| `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#200](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/200) | Patch `0079` backport of `#8461` (`Fixes #158`) | Open (`CLEAN`, `79/79` verified) |
-| `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#171](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/171) | Verified `C=1` lossless `local.sh` example & GB10 P-core docs | Open (`CLEAN`) |
 | `drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo` | [PR #1](https://huggingface.co/drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo/discussions/1) | Pre-quantized EXL3 `5.0 bpw mul1` `651 MB` overlay + requantizer | Open |
 
 ---
 
 ## Credits & Attribution
 
-- **[MiaAI-Lab](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks)** — 2× DGX Spark EXL3 `2.9bpw` checkpoint, TensorFold patches `0001–0078`, and recipe infrastructure.
+- **[MiaAI-Lab](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks)** — 2× DGX Spark EXL3 `2.9bpw` checkpoint, TensorFold patches `0001–0093`, and recipe infrastructure.
 - **[drowzeys](https://huggingface.co/drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo)** — `Keys 5120-d rank-1 λ=3.5` anchored `attn.wo_b` abliteration weights and methodology.
 - **[turboderp-org/exllamav3](https://github.com/turboderp-org/exllamav3)** — EXL3 `mul1` quantization kernels.
 - **[ashhart/TensorFold](https://github.com/ashhart/TensorFold)** — Dual-Spark TP2 RoCEv2 inference engine.
