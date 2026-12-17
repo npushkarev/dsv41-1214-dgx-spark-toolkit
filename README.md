@@ -208,8 +208,8 @@ All numbers measured on **2× NVIDIA DGX Spark (`GB10`, `sm_121`, dual-rail 200G
 | `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#172](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/172) | Boot-safe `systemd/supervise.sh` wrapper | **Merged** |
 | `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#171](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/171) | Verified `C=1` lossless `local.sh` example & GB10 P-core docs | Open (`CLEAN`) |
 | `ashhart/TensorFold` | [#8461](https://github.com/ashhart/TensorFold/pull/8461) | RoCE boot barrier before session/draft collectives + `Agreement`/launch failure checks | **Merged** (2× OEM Spark verified) |
-| `ashhart/TensorFold` | [#8395](https://github.com/ashhart/TensorFold/pull/8395) | `TF_TP_ROCE_CPU=auto` hybrid P-core selection (avoids `TF_TP_PLAN_PIN`) | **READY** (review passed) |
-| `ashhart/TensorFold` | [#8410](https://github.com/ashhart/TensorFold/pull/8410) | `lanes(json_copy)`: strip consecutive tool line-number prefixes in lazy JSON shadow index | **READY** (review passed) |
+| `ashhart/TensorFold` | [#8395](https://github.com/ashhart/TensorFold/pull/8395) | `TF_TP_ROCE_CPU=auto` hybrid P-core selection (avoids `TF_TP_PLAN_PIN`) | **Merged** |
+| `ashhart/TensorFold` | [#8410](https://github.com/ashhart/TensorFold/pull/8410) | `lanes(json_copy)`: strip consecutive tool line-number prefixes in lazy JSON shadow index | **READY** (review passed, CI 18/18) |
 | `drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo` | [PR #1](https://huggingface.co/drowzeys/keys-DeepSeekv4.1-1214-unleashed-diablo/discussions/1) | Pre-quantized EXL3 `5.0 bpw mul1` `651 MB` overlay + requantizer | Open |
 
 ---
