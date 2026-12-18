@@ -6,6 +6,19 @@
 [![HF Overlay](https://img.shields.io/badge/HuggingFace-EXL3%205.0bpw%20Overlay%20(651MB)-yellow)](https://huggingface.co/zerozik/DeepSeek-V4.1-Flash-1214-EXL3-mul1-wo_b-drowzeys-ablit)
 [![HF Benchmarks](https://img.shields.io/badge/HF%20Dataset-DGX%20Spark%20Benchmarks-green)](https://huggingface.co/datasets/zerozik/dsv41-1214-dgx-spark-benchmarks)
 
+<p align="center">
+  <img src="https://img.shields.io/badge/50.5K%20Cold%20Prefill-3%2C636%20tok%2Fs%20(%2B22%25)-76B900?style=for-the-badge&logo=nvidia&logoColor=white" alt="50.5K Prefill">
+  <img src="https://img.shields.io/badge/122.4K%20Cold%20(3--Needle)-3%2C334%20tok%2Fs-76B900?style=for-the-badge" alt="122.4K Prefill">
+  <img src="https://img.shields.io/badge/T%3D1%20High--Think%20Prose-62.7%E2%80%9367.2%20tok%2Fs-A78BFA?style=for-the-badge" alt="T=1 Prose">
+  <img src="https://img.shields.io/badge/Code%20Edit-193.9%E2%80%93215.4%20tok%2Fs-38BDF8?style=for-the-badge" alt="Code Edit">
+  <img src="https://img.shields.io/badge/GPU%20RAM%20Saved--314.4%20MB-F59E0B?style=for-the-badge" alt="RAM Saved">
+  <img src="https://img.shields.io/badge/Intelligence%20Gate-100%25%20PASS-22C55E?style=for-the-badge" alt="Quality Gate">
+</p>
+
+<p align="center">
+  <img src="assets/gb10_speed_dashboard.svg" alt="DeepSeek-V4.1-Flash-1214 on 2x NVIDIA DGX Spark GB10 Speed Dashboard" width="100%">
+</p>
+
 Production companion toolkit for running **[DeepSeek-V4.1-Flash-1214](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks)** (`EXL3 v3 2.9bpw mul1`, 1M native context, vision) on **2× NVIDIA DGX Spark (`GB10`)** over dual-rail 200GbE ConnectX-7 RoCEv2:
 
 - **One-command `drowzeys λ=3.5` EXL3 `5.0 bpw mul1` overlay installer** (`651 MB` drop-in onto your existing stock checkpoint — no second 199 GiB download, no `exllamav3` build) + full MXFP8 → EXL3 requantizer (`94 s` on 1× Spark).
@@ -172,20 +185,34 @@ Adding [`patches/0112-dsv41-0112-pf-bf16y-router-tc-ws-keep.patch`](patches/0112
   - **100% bit-exact `x3seg.rot_in` + paired `router_group_rot`:** Branchless `bf16_sq_f64` (`0` mismatches across all `65,536` BF16 values, **`1.78×–2.10×`** warm / **`1.52×–1.68×`** cold, `39` regs unchanged -> [TensorFold #10347](https://github.com/ashhart/TensorFold/pull/10347)) and paired `suh0`/`suh1` rotation per warp (**`50%` fewer CTAs**, **`1.16×–1.20×`** warm -> [TensorFold #10348](https://github.com/ashhart/TensorFold/pull/10348)).
   - **End-to-end `calib-zig` verify latency (`R=1/2/3/4/6/8`):** dropped by **`-2.2` to `-2.6 ms`** (`20.54 / 25.08 / 27.93 / 31.12 / 38.00 / 44.60 ms`), `draft W=5 = 3.436 ms` (down from `3.80 ms` on `v1.4.2`).
 
-**Live 2× DGX Spark Progression (`v1.4.2 -> v1.4.5+0113 -> v1.4.5+0114`, raw JSONs in [`benchmarks/results/`](benchmarks/results/)):**
+**Live 2× DGX Spark Progression (`v1.4.2 → v1.4.5+0113 → v1.4.5+0114`, raw JSONs in [`benchmarks/results/`](benchmarks/results/)):**
 
-| Workload / Metric | `v1.4.2` (`595.112`) | `v1.4.5 + 0111–0113` | **`v1.4.5 + 0111–0114`** | Gain |
-|---|---:|---:|---:|---|
-| **50.5K cold prefill** (`50,492 tok` + needle) | `2,980.3 tok/s` (`16.94 s`) | `3,581.1 tok/s` (`14.10 s`) | **`3,635.5 tok/s` (`13.89 s`)** | **`+22.0%`** vs `v1.4.2` |
-| **50.5K warm prefix cache hit** | `0.512 s` | `0.363 s` | **`0.344 s`** (`50,480/50,516`) | **`-32.8%`** TTFT |
-| **60.2K / 122.4K cold 3-needle prefill** | `~2,980 / ~3,039 tok/s` | — | **`3,528.6` / `3,333.6 tok/s`** (`3/3 PASS`) | Warm `0.634 s` / `0.699 s` |
-| **Controlled `T=1.0` `thinking=high` prose (5×768)** | — | `59.49 tok/s` mean | **`62.71 tok/s` mean** (peak **`67.15`**) | **`+5.4%`** (`-8.5%` ms/round) |
-| **Controlled `T=0.0` RU technical prose (512)** | — | `78.57 tok/s` | **`82.64 tok/s`** | **`+5.2%`** |
-| **Greedy prose (`T=0.0`, 512 tok)** | `71.40 tok/s` | `68.79 tok/s` | **`72.00 tok/s`** (`dup8 = 0.0`) | **`+4.7%`** vs `0113` |
-| **Fresh code (`T=0.0`, 768 tok)** | `120.47 tok/s` | `113.08 tok/s` | **`118.14 tok/s`** (`code_exec` **`127.7`**) | **`+4.5%`** vs `0113` |
-| **Agentic history code edit (`T=0.0`)** | `189.49 tok/s` | `189.95 tok/s` | **`193.91 tok/s`** | **`+2.3%`** (record) |
-| **OpenAI `prediction` code edit (`T=0.0`)** | `209.79 tok/s` | `212.92 tok/s` | **`215.36 tok/s`** | **`+2.7%`** (record) |
-| **Intelligence Gate (`quality_gate_1214`)** | 100% PASS | 100% PASS | **100% PASS** (`5/5` math, `32K` `7.61 s`, `code_exec`, `toolcheck`, `anthropiccheck`) | Zero degradation |
+| Category | Workload / Metric | `v1.4.2` (`595.112`) | `v1.4.5 + 0111–0113` | **`v1.4.5 + 0111–0114`** | Gain / Integrity |
+|---|---|---:|---:|---:|---|
+| 🚀 **Prefill** | **50.5K cold prefill** (`50,492 tok` + needle) | `2,980.3 tok/s` (`16.94 s`) | `3,581.1 tok/s` (`14.10 s`) | **`3,635.5 tok/s` (`13.89 s`)** | **`+22.0%`** vs `v1.4.2` |
+| 🚀 **Prefill** | **50.5K warm prefix cache hit** | `0.512 s` | `0.363 s` | **`0.344 s`** (`50,480/50,516`) | **`-32.8%`** TTFT |
+| 🚀 **Prefill** | **60.2K / 122.4K cold 3-needle prefill** | `~2,980 / ~3,039 tok/s` | — | **`3,528.6` / `3,333.6 tok/s`** | **3/3 PASS** · warm `0.634 / 0.699 s` |
+| ✍️ **Prose** | **Controlled `T=1.0` `thinking=high` prose (5×768)** | — | `59.49 tok/s` mean | **`62.71 tok/s`** (peak **`67.15`**) | **`+5.4%`** · `-8.5%` ms/round |
+| ✍️ **Prose** | **Controlled `T=0.0` RU technical prose (512)** | — | `78.57 tok/s` | **`82.64 tok/s`** | **`+5.2%`** · `0.191 s` TTFT |
+| ✍️ **Prose** | **Greedy prose (`T=0.0`, 512 tok)** | `71.40 tok/s` | `68.79 tok/s` | **`72.00 tok/s`** | **`+4.7%`** vs `0113` · `dup8 = 0.0` |
+| 💻 **Code** | **Fresh code (`T=0.0`, 768 tok) / `code_exec`** | `120.47` / `124.6 tok/s` | `113.08` / `122.2 tok/s` | **`118.14` / `127.7 tok/s`** | **`+4.5%`** vs `0113` · **PASS** |
+| 💻 **Code** | **Agentic history code edit (`T=0.0`)** | `189.49 tok/s` | `189.95 tok/s` | **`193.91 tok/s`** | **`+2.3%`** (record) |
+| 💻 **Code** | **OpenAI `prediction` code edit (`T=0.0`)** | `209.79 tok/s` | `212.92 tok/s` | **`215.36 tok/s`** | **`+2.7%`** (record) |
+| ⚡ **Latency** | **`calib-zig` verify `R=1/3/4/6` · draft `W=5`** | `21.2/29.2/32.5/39.7` · `3.80 ms` | `21.3/28.9/32.0/39.2` · `3.67 ms` | **`20.54/27.93/31.12/38.00`** · **`3.44 ms`** | **`-2.2..-2.6 ms`** vs `0112` |
+| 🧠 **RAM** | **Active GPU RAM (`Engram W_K/W_V`)** | `314.4 MB/rank` (BF16) | `314.4 MB/rank` | **`157.2 MB/rank` (FP8 E4M3)** | **`-314.4 MB` cluster** |
+| ✅ **Gate** | **Intelligence Gate (`quality_gate_1214`)** | 100% PASS | 100% PASS | **100% PASS** | `5/5` math · `32K` `7.61 s` · `toolcheck` · `anthropiccheck` |
+
+**Standalone GB10 (`sm_121`) Kernel Microbenchmarks (`0111–0114`):**
+
+| Patch | Kernel (`sm_121`, 48 SMs) | Regime | Baseline | **Patched** | **Speedup** | Exactness / Parity |
+|---|---|---|---:|---:|---:|---|
+| `0114b` | `dsv41_engram_fuse_dec` (CUDA vs Triton) | Decode cold / warm (`R=4`) | `129.2` / `72.9 µs` | **`17.0` / `12.6 µs`** | **`7.64×` / `5.77×`** | **`0` bit diffs** (`65` regs, `0` spills) |
+| `0114b` | `x3seg.rot_in` (`RMS_FOLD`, `bf16_sq_f64`) | Decode warm (`R=3 / 6`) | `10.94` / `15.16 µs` | **`6.15` / `7.22 µs`** | **`1.78×` / `2.10×`** | **`0/65,536` BF16 diffs** (`39` regs) |
+| `0114a` | `engram_wkv_fp8` (`N=12800, K=6144`) | Decode cold (`R=1 / 4`) | `639` / `681 µs/L` | **`323.7` / `325.8 µs/L`** | **`1.97×` / `2.09×`** | `cos = 0.99964` · `243 GB/s` · `-314 MB` |
+| `0113` | `router_gemv` (`40` cold layers) | Decode (`R=3 / 6`) | `38.51` / `50.73 µs/L` | **`24.12` / `26.50 µs/L`** | **`1.60×` / `1.91×`** | **`0` bit / pick diffs** |
+| `0111` | `x3gm.rot` + `x3gm.gateup2` (`QMMA.16832`) | Prefill 4K (`7` `K2` widths) | `12.43` / `54.13 ms/1K` | **`6.77` / `40.59 ms/1K`** | **`1.84×` / `1.33×`** | `cos = 0.9986` (`0 B` extra `xg/xu`) |
+| `0114a` | `engram_wkv_fp8_qmma` (`QMMA.16832`) | Prefill (`R=64 / 4096`) | `766.6` / `6,776 µs/L` | **`441.3` / `4,294 µs/L`** | **`1.74×` / `1.58×`** | `cos = 0.99929` (`-4.97 ms/2L`) |
+| `0114b` | `router_group_rot` (paired `suh0`/`suh1`) | Decode (`R=3` warm / `R=6` cold) | `3.08` / `15.07 µs` | **`2.57` / `13.90 µs`** | **`1.20×` / `1.08×`** | **`0` bit diffs** (`-50%` CTAs) |
 
 ### B. Per-Stream `pfd_fp8_scratch` Under `PF_TBO=1` (`0095` Shipped in `v1.4.3` / `0094` PR `#236`)
 

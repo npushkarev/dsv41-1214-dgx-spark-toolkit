@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="568" viewBox="0 0 1200 568" role="img" aria-label="DeepSeek-V4.1-Flash-1214 on 2x NVIDIA DGX Spark GB10 Benchmarks">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0B1120"/><stop offset="100%" stop-color="#111827"/></linearGradient>
+  <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#76B900"/><stop offset="100%" stop-color="#38BDF8"/></linearGradient>
+</defs>
+<rect width="1200" height="568" rx="16" fill="url(#bg)"/>
+<rect x="1" y="1" width="1198" height="566" rx="15" fill="none" stroke="#1F2937" stroke-width="1.5"/>
+<rect x="24" y="20" width="6" height="44" rx="3" fill="url(#accent)"/>
+<text x="42" y="40" fill="#F9FAFB" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="20" font-weight="700">DeepSeek-V4.1-Flash-1214 &#x00B7; 2&#x00D7; NVIDIA DGX Spark (GB10, sm_121)</text>
+<text x="42" y="61" fill="#9CA3AF" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="12.5">EXL3 v3 2.9bpw mul1 &#x00B7; 1M Context &#x00B7; BF16 Vision &#x00B7; Dual-Rail 200GbE CX7 RoCEv2 &#x00B7; MiaAI-Lab v1.4.5 + Patches 0111&#x2013;0114 &#x00B7; EXPERT_TOPP=0.85</text>
+<rect x="24" y="82" width="568" height="408" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
+<text x="42" y="109" fill="#E5E7EB" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="700">End-to-End C=1 Throughput (2&#x00D7; GB10)</text>
+<rect x="408" y="98" width="10" height="10" rx="2" fill="#475569"/><text x="423" y="107" fill="#94A3B8" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">Baseline</text>
+<rect x="488" y="98" width="10" height="10" rx="2" fill="#76B900"/><text x="503" y="107" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">0111&#x2013;0114</text>
+<text x="42" y="145" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">50.5K Cold Prefill</text>
+<text x="42" y="159" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">v1.4.2: 2,980</text>
+<rect x="224" y="134" width="216" height="10" rx="5" fill="#1E293B"/>
+<rect x="224" y="134" width="169" height="10" rx="5" fill="#475569"/>
+<rect x="224" y="147" width="216" height="11" rx="5.5" fill="#1E293B"/>
+<rect x="224" y="147" width="206" height="11" rx="5.5" fill="#76B900"/>
+<text x="452" y="145" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">3,636 tok/s</text>
+<text x="452" y="159" fill="#76B900" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="600">+22.0% vs v1.4.2</text>
+<text x="42" y="188" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">60.2K Cold (3-Needle)</text>
+<text x="42" y="202" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">v1.4.2: 2,980</text>
+<rect x="224" y="177" width="216" height="10" rx="5" fill="#1E293B"/>
+<rect x="224" y="177" width="169" height="10" rx="5" fill="#475569"/>
+<rect x="224" y="190" width="216" height="11" rx="5.5" fill="#1E293B"/>
+<rect x="224" y="190" width="200" height="11" rx="5.5" fill="#76B900"/>
+<text x="452" y="188" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">3,529 tok/s</text>
+<text x="452" y="202" fill="#76B900" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="600">3/3 PASS · 17.1s</text>
+<text x="42" y="231" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">122.4K Cold (3-Needle)</text>
+<text x="42" y="245" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">103K: 3,039</text>
+<rect x="224" y="220" width="216" height="10" rx="5" fill="#1E293B"/>
+<rect x="224" y="220" width="172" height="10" rx="5" fill="#475569"/>
+<rect x="224" y="233" width="216" height="11" rx="5.5" fill="#1E293B"/>
+<rect x="224" y="233" width="189" height="11" rx="5.5" fill="#76B900"/>
+<text x="452" y="231" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">3,334 tok/s</text>
+<text x="452" y="245" fill="#76B900" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="600">3/3 PASS · 36.7s</text>
+<text x="42" y="274" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">Prediction Code Edit</text>
+<text x="42" y="288" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">v1.4.2: 209.8</text>
+<rect x="224" y="263" width="216" height="10" rx="5" fill="#1E293B"/>
+<rect x="224" y="263" width="197" height="10" rx="5" fill="#475569"/>
+<rect x="224" y="276" width="216" height="11" rx="5.5" fill="#1E293B"/>
+<rect x="224" y="276" width="202" height="11" rx="5.5" fill="#38BDF8"/>
+<text x="452" y="274" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">215.4 tok/s</text>
+<text x="452" y="288" fill="#38BDF8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="600">+2.7% (record)</text>
+<text x="42" y="317" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">History Code Edit</text>
+<text x="42" y="331" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">v1.4.2: 189.5</text>
+<rect x="224" y="306" width="216" height="10" rx="5" fill="#1E293B"/>
+<rect x="224" y="306" width="177" height="10" rx="5" fill="#475569"/>
+<rect x="224" y="319" width="216" height="11" rx="5.5" fill="#1E293B"/>
+<rect x="224" y="319" width="182" height="11" rx="5.5" fill="#38BDF8"/>
+<text x="452" y="317" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">193.9 tok/s</text>
+<text x="452" y="331" fill="#38BDF8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="600">+2.3% (record)</text>
+<text x="42" y="360" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">Executable Python</text>
+<text x="42" y="374" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">v1.4.2: 124.6</text>
+<rect x="224" y="349" width="216" height="10" rx="5" fill="#1E293B"/>
+<rect x="224" y="349" width="117" height="10" rx="5" fill="#475569"/>
+<rect x="224" y="362" width="216" height="11" rx="5.5" fill="#1E293B"/>
+<rect x="224" y="362" width="119" height="11" rx="5.5" fill="#38BDF8"/>
+<text x="452" y="360" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">127.7 tok/s</text>
+<text x="452" y="374" fill="#38BDF8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="600">PASS · +2.5%</text>
+<text x="42" y="403" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">Greedy RU Prose (T=0)</text>
+<text x="42" y="417" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">0113: 78.6</text>
+<rect x="224" y="392" width="216" height="10" rx="5" fill="#1E293B"/>
+<rect x="224" y="392" width="169" height="10" rx="5" fill="#475569"/>
+<rect x="224" y="405" width="216" height="11" rx="5.5" fill="#1E293B"/>
+<rect x="224" y="405" width="178" height="11" rx="5.5" fill="#A78BFA"/>
+<text x="452" y="403" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">82.6 tok/s</text>
+<text x="452" y="417" fill="#A78BFA" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="600">+5.2% · dup8=0</text>
+<text x="42" y="446" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">T=1 High-Think Prose</text>
+<text x="42" y="460" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">0113: 59.5</text>
+<rect x="224" y="435" width="216" height="10" rx="5" fill="#1E293B"/>
+<rect x="224" y="435" width="128" height="10" rx="5" fill="#475569"/>
+<rect x="224" y="448" width="216" height="11" rx="5.5" fill="#1E293B"/>
+<rect x="224" y="448" width="135" height="11" rx="5.5" fill="#A78BFA"/>
+<text x="452" y="446" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" font-weight="700">62.7 tok/s</text>
+<text x="452" y="460" fill="#A78BFA" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5" font-weight="600">+5.4% · 67.2 pk</text>
+<rect x="608" y="82" width="568" height="408" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
+<text x="626" y="109" fill="#E5E7EB" font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" font-weight="700">GB10 (sm_121) Kernel Microbenchmark Speedups</text>
+<text x="1032" y="108" fill="#94A3B8" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11">Speedup &amp; Parity</text>
+<text x="626" y="145" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">engram_fuse_dec (cold)</text>
+<text x="626" y="159" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">129.2 &#x2192; 17.0 &#x00B5;s</text>
+<rect x="824" y="140" width="194" height="14" rx="7" fill="#1E293B"/>
+<rect x="824" y="140" width="185" height="14" rx="7" fill="#76B900"/>
+<text x="1032" y="145" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12.5" font-weight="700">7.64&#x00D7;</text>
+<text x="1032" y="159" fill="#76B900" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">0 bit diff</text>
+<text x="626" y="188" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">engram_fuse_dec (warm)</text>
+<text x="626" y="202" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">72.9 &#x2192; 12.6 &#x00B5;s</text>
+<rect x="824" y="183" width="194" height="14" rx="7" fill="#1E293B"/>
+<rect x="824" y="183" width="139" height="14" rx="7" fill="#76B900"/>
+<text x="1032" y="188" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12.5" font-weight="700">5.77&#x00D7;</text>
+<text x="1032" y="202" fill="#76B900" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">0 bit diff</text>
+<text x="626" y="231" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">x3seg.rot_in (bf16_sq)</text>
+<text x="626" y="245" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">15.2 &#x2192; 7.22 &#x00B5;s</text>
+<rect x="824" y="226" width="194" height="14" rx="7" fill="#1E293B"/>
+<rect x="824" y="226" width="50" height="14" rx="7" fill="#38BDF8"/>
+<text x="1032" y="231" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12.5" font-weight="700">2.10&#x00D7;</text>
+<text x="1032" y="245" fill="#38BDF8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">0/65536 diff</text>
+<text x="626" y="274" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">engram_wkv_fp8 (decode)</text>
+<text x="626" y="288" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">681 &#x2192; 326 &#x00B5;s/L</text>
+<rect x="824" y="269" width="194" height="14" rx="7" fill="#1E293B"/>
+<rect x="824" y="269" width="50" height="14" rx="7" fill="#38BDF8"/>
+<text x="1032" y="274" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12.5" font-weight="700">2.09&#x00D7;</text>
+<text x="1032" y="288" fill="#38BDF8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">-314 MB RAM</text>
+<text x="626" y="317" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">router_gemv (cold R=6)</text>
+<text x="626" y="331" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">50.7 &#x2192; 26.5 &#x00B5;s</text>
+<rect x="824" y="312" width="194" height="14" rx="7" fill="#1E293B"/>
+<rect x="824" y="312" width="46" height="14" rx="7" fill="#38BDF8"/>
+<text x="1032" y="317" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12.5" font-weight="700">1.91&#x00D7;</text>
+<text x="1032" y="331" fill="#38BDF8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">0 bit diff</text>
+<text x="626" y="360" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">x3gm.rot (FP8 fused)</text>
+<text x="626" y="374" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">12.4 &#x2192; 6.77 ms/1K</text>
+<rect x="824" y="355" width="194" height="14" rx="7" fill="#1E293B"/>
+<rect x="824" y="355" width="44" height="14" rx="7" fill="#A78BFA"/>
+<text x="1032" y="360" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12.5" font-weight="700">1.84&#x00D7;</text>
+<text x="1032" y="374" fill="#A78BFA" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">0 B extra VRAM</text>
+<text x="626" y="403" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">engram_wkv_fp8 (prefill)</text>
+<text x="626" y="417" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">767 &#x2192; 441 &#x00B5;s/L</text>
+<rect x="824" y="398" width="194" height="14" rx="7" fill="#1E293B"/>
+<rect x="824" y="398" width="42" height="14" rx="7" fill="#A78BFA"/>
+<text x="1032" y="403" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12.5" font-weight="700">1.74&#x00D7;</text>
+<text x="1032" y="417" fill="#A78BFA" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">cos 0.9993</text>
+<text x="626" y="446" fill="#E2E8F0" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12" font-weight="600">router_group_rot (R=3)</text>
+<text x="626" y="460" fill="#64748B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">3.08 &#x2192; 2.57 &#x00B5;s</text>
+<rect x="824" y="441" width="194" height="14" rx="7" fill="#1E293B"/>
+<rect x="824" y="441" width="29" height="14" rx="7" fill="#F59E0B"/>
+<text x="1032" y="446" fill="#F8FAFC" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12.5" font-weight="700">1.20&#x00D7;</text>
+<text x="1032" y="460" fill="#F59E0B" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="10.5">-50% CTAs</text>
+<rect x="24" y="504" width="279" height="46" rx="10" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
+<rect x="24" y="504" width="4" height="46" rx="2" fill="#76B900"/>
+<text x="38" y="523" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12.5" font-weight="700">100% Intelligence Gate</text>
+<text x="38" y="540" fill="#94A3B8" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10.5">5/5 Math &#x00B7; 32K/50K/60K/122K Needles</text>
+<rect x="315" y="504" width="279" height="46" rx="10" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
+<rect x="315" y="504" width="4" height="46" rx="2" fill="#38BDF8"/>
+<text x="329" y="523" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12.5" font-weight="700">0.344s Warm 50K Hit</text>
+<text x="329" y="540" fill="#94A3B8" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10.5">0.699s Warm 122K Hit (99% Cache)</text>
+<rect x="606" y="504" width="279" height="46" rx="10" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
+<rect x="606" y="504" width="4" height="46" rx="2" fill="#A78BFA"/>
+<text x="620" y="523" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12.5" font-weight="700">-314.4 MB Active RAM</text>
+<text x="620" y="540" fill="#94A3B8" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10.5">-157.2 MB/rank via FP8 Engram</text>
+<rect x="897" y="504" width="279" height="46" rx="10" fill="#0F172A" stroke="#1E293B" stroke-width="1"/>
+<rect x="897" y="504" width="4" height="46" rx="2" fill="#F59E0B"/>
+<text x="911" y="523" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,sans-serif" font-size="12.5" font-weight="700">calib verify -2.6 ms</text>
+<text x="911" y="540" fill="#94A3B8" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10.5">R=1: 20.5ms &#x00B7; Draft W=5: 3.44ms</text>
+</svg>
