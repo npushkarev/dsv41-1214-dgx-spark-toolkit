@@ -1,0 +1,57 @@
+{
+  "label": "v145_p0114",
+  "salt": "p0114a",
+  "cases": [
+    {
+      "name": "50k_3needle",
+      "cold": {
+        "prompt_tokens": 60167,
+        "cached_tokens": 0,
+        "completion_tokens": 46,
+        "prefill_s": 17.051,
+        "wall_s": 17.7372,
+        "prefill_tok_s": 3528.6,
+        "reply": "ALPHA_CODE: COBALT-p0114a-4821\nBETA_CODE: QUARTZ-p0114a-9137\nGAMMA_CODE: AMBER-p0114a-2604",
+        "needles_found": 3,
+        "needles_total": 3,
+        "ok": true
+      },
+      "warm": {
+        "prompt_tokens": 60151,
+        "cached_tokens": 59136,
+        "completion_tokens": 10,
+        "prefill_s": 0.6339,
+        "wall_s": 0.8255,
+        "prefill_tok_s": 94884.5,
+        "reply": "AMBER-p0114a-2604",
+        "ok": true
+      }
+    },
+    {
+      "name": "103k_3needle",
+      "cold": {
+        "prompt_tokens": 122380,
+        "cached_tokens": 0,
+        "completion_tokens": 48,
+        "prefill_s": 36.711,
+        "wall_s": 37.2661,
+        "prefill_tok_s": 3333.6,
+        "reply": "DELTA_CODE: OBSIDIAN-p0114a-7319\nEPSILON_CODE: SAPPHIRE-p0114a-5582\nZETA_CODE: TITANIUM-p0114a-8046",
+        "needles_found": 3,
+        "needles_total": 3,
+        "ok": true
+      },
+      "warm": {
+        "prompt_tokens": 122364,
+        "cached_tokens": 121344,
+        "completion_tokens": 12,
+        "prefill_s": 0.6987,
+        "wall_s": 0.9204,
+        "prefill_tok_s": 175141.2,
+        "reply": "TITANIUM-p0114a-8046",
+        "ok": true
+      }
+    }
+  ],
+  "all_ok": true
+}

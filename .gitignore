@@ -3,3 +3,4 @@ __pycache__/
 .DS_Store
 *.json
 !EXL3_DROWZEYS_META.json
+!benchmarks/results/*.json
