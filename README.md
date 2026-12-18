@@ -228,6 +228,7 @@ All numbers measured on **2× NVIDIA DGX Spark (`GB10`, `sm_121`, dual-rail 200G
 
 | Repo | PR | Summary | Status |
 |---|---|---|---|
+| `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#257](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/257) | Patch `0111`: opt-in native `sm_89+`/`sm_121` FP8 `QMMA.16832` routed MoE EXL3 prefill (`PF_MOE_FP8=1`, `3,370–3,428 tok/s`) | Open (`v1.4.5`-clean, `55/55` tests) |
 | `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#236](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/236) | Patch `0094`/`0095`: per-stream `PfdFp8Scratch` fixing `0026` multi-stream race under `PF_TBO=1` | **Shipped in `v1.4.3` (`0095`)** |
 | `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#200](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/200) | RoCE `#158` boot barrier & `Agreement` check | **Shipped in `v1.4.1` (`0083`)** |
 | `MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks` | [#172](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/172) | Boot-safe `systemd/supervise.sh` wrapper | **Merged** |
