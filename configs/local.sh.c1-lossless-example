@@ -1,12 +1,12 @@
 # 2x NVIDIA DGX Spark (GB10, dual-rail 200GbE ConnectX-7 RoCEv2)
 # C=1 Single-Stream Turbo + 4K Prefill + FP8 Engram/MoE Profile for DeepSeek-V4.1-Flash-1214
 #
-# Tested against MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks (v1.4.5 + patches 0111-0114, GB10 driver 595.112.07)
+# Tested against MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks (v1.5.1+ + patches 0119-0122, GB10 driver 595.112.07)
 # with mandatory Performance + Intelligence Gate (5/5 math, 32K/50.5K/60.2K/122.4K needles, executable Python,
 # toolcheck, anthropiccheck, session_marks_check):
-#   - 50.5K-60.2K cold prefill: 3,529-3,636 tok/s (+22% vs v1.4.2; warm 50.5K hit 0.344 s, 0 PF_4K fallbacks)
-#   - 122.4K cold prefill     : 3,334 tok/s (36.71 s, 3/3 needles verbatim; warm 122.4K hit 0.699 s)
-#   - C=1 decode              : 62.7 tok/s mean (67.2 peak) T=1 high-think prose | 72.0-82.6 tok/s T=0 prose |
+#   - 50.5K-60.2K cold prefill: 3,545-3,727 tok/s (+25% vs v1.4.2; warm 50.5K hit 0.355 s, 0 PF_4K fallbacks)
+#   - 122.4K cold prefill     : 3,352 tok/s (35.53 s, 3/3 needles verbatim; warm 119.1K hit 0.690 s)
+#   - C=1 decode              : 62.7 tok/s mean (67.2 peak) T=1 high-think prose | 72.5-82.8 tok/s T=0 prose | 79.1 tok/s T=1 RU prose |
 #                               118.1-127.7 tok/s code-new/exec | 193.9 tok/s history-edit | 215.4 tok/s pred-edit
 #   - Active GPU RAM          : -157.2 MB/rank saved (314.4 MB across 2 Sparks) via FP8 E4M3 Engram W_K/W_V (0114)
 #
@@ -39,7 +39,7 @@ POOL_TOKENS=1572864
 # NOTE: Do NOT set PARALLEL=1 — TensorFold disables slot_drafts (MARKOV_FP8, DRAFT_CHAIN_CUDA)
 # when slots == 1. PARALLEL=2 keeps full graphed W5 Markov-Gumbel drafting while minimizing RAM overhead.
 PARALLEL=2
-MAX_TOKENS=49152
+MAX_TOKENS=65536
 THINKING=1
 REASONING_EFFORT=high
 
@@ -126,3 +126,13 @@ CUDA_FUSE_DEC=1
 VISION_MALLOC_TUNING=1
 SESSION_MARKS=1
 LOOP_GUARD=1
+
+# --- v1.5.1+ + patches 0119-0122 (RoCE ext-verbs/TD inline<=924B, L2PF skip_ix, #284 vision unload) ---
+# Preserve 4K prefill workspace admission (2.31 GiB) alongside v1.4.6+ GRAPH_FLOOR_GIB=3.5
+PF_WS_FLOOR_GIB=2.0
+# Opt-in FP8 E4M3 Engram WKV (0122 defaults to 0): -157.2 MB/rank, 2x Engram decode
+ENGRAM_WKV_FP8=1
+# Avoid graph eviction during mixed short + 50K-120K prompts while unloading idle vision weights (#284)
+GRAPHS_MAX=48
+PROGRAMS_MAX=96
+VISION_IDLE_UNLOAD_S=60

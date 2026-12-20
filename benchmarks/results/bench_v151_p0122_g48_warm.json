@@ -1,0 +1,109 @@
+{
+  "label": "v151_p0122_g48_warm",
+  "timestamp": "2026-12-20T19:27:04",
+  "all_intel_pass": true,
+  "perf": {
+    "greedy_prose": {
+      "completion_tokens": 512,
+      "ttft_s": 0.192,
+      "decode_tps": 72.49,
+      "elapsed_s": 7.241,
+      "dup8": 0.0
+    },
+    "prose_t1_ru": {
+      "completion_tokens": 512,
+      "ttft_s": 0.219,
+      "decode_tps": 79.11,
+      "elapsed_s": 6.679,
+      "dup8": 0.0
+    },
+    "code_new_t0": {
+      "completion_tokens": 768,
+      "ttft_s": 0.209,
+      "decode_tps": 117.95,
+      "elapsed_s": 6.712
+    },
+    "history_edit_t0": {
+      "completion_tokens": 955,
+      "ttft_s": 0.233,
+      "decode_tps": 193.58,
+      "elapsed_s": 5.161
+    },
+    "prediction_edit_t0": {
+      "completion_tokens": 733,
+      "ttft_s": 0.225,
+      "decode_tps": 215.24,
+      "elapsed_s": 3.626
+    },
+    "prefill_32k_cold": {
+      "prompt_tokens": 50492,
+      "cached_tokens": 0,
+      "ttft_s": 13.549,
+      "prefill_tps": 3726.7,
+      "needle_ok": true,
+      "reply": "ORION-7492-SIGMA"
+    },
+    "prefill_32k_warm": {
+      "prompt_tokens": 50516,
+      "cached_tokens": 50480,
+      "ttft_s": 0.355,
+      "ok": true
+    }
+  },
+  "intel": {
+    "math_logic": {
+      "passed": 5,
+      "total": 5,
+      "details": {
+        "m1": {
+          "ok": true,
+          "got": "638",
+          "raw": "638",
+          "exp": "638"
+        },
+        "m2": {
+          "ok": true,
+          "got": "24",
+          "raw": "24",
+          "exp": "24"
+        },
+        "m3": {
+          "ok": true,
+          "got": "1/9",
+          "raw": "\\frac{1}{9}",
+          "exp": "1/9"
+        },
+        "m4": {
+          "ok": true,
+          "got": "23",
+          "raw": "23",
+          "exp": "23"
+        },
+        "m5": {
+          "ok": true,
+          "got": "33",
+          "raw": "33",
+          "exp": "33"
+        }
+      }
+    },
+    "code_exec": {
+      "ok": true,
+      "err": ""
+    },
+    "tool_calling": {
+      "ok": true,
+      "calls": {
+        "get_weather": {
+          "city": "Tokyo",
+          "unit": "celsius"
+        },
+        "convert_currency": {
+          "amount": 250,
+          "from_currency": "USD",
+          "to_currency": "EUR"
+        }
+      }
+    }
+  }
+}

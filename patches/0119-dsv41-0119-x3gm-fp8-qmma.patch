@@ -1,22 +1,23 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Nikita Pushkarev <npushkarev@users.noreply.github.com>
-Date: Fri, 18 Dec 2026 08:50:00 +0300
-Subject: [PATCH] dsv41: 0111 native sm_89+/sm_121 FP8 QMMA.16832 routed MoE EXL3 prefill (TF_DSV41_PF_MOE_FP8)
+From 0eb6b9e8d2f2c36f28b1d7b2a2d95da66ffbc06c Mon Sep 17 00:00:00 2001
+From: zero <zero@spark-gold.lan>
+Date: Sun, 20 Dec 2026 06:50:02 +0000
+Subject: [PATCH] dsv41: 0119 x3gm fp8 qmma prefill
 
-Add opt-in (default 0) native FP8 E4M3 Tensor Core
-(mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32) routed MoE EXL3 prefill
-kernels (dsv41_x3gm_fp8) supporting all 7 half-bit EXL3 widths
-K2 in {3, 4, 5, 6, 7, 8, 10} dynamically per expert (including K2=5 and mixed
-L0-L2 layers in DeepSeek-V4.1-Flash-1214).
-
-- In-place activation packing: rot_quant_e4m3 packs k16-permuted E4M3 bytes and
-  per-row FP32 scales inside the existing FP16 s.ex.z xg/xu buffers (0 B extra VRAM).
-- Stream-safe down2 scratch: reuses Kernels.pfd_fp8_scratch.acquire() Lease from 0095
-  (zero new allocators, freed in Kernels.deinit(), safe under PF_TBO=1).
-- Strict env validation: TF_DSV41_PF_MOE_FP8 parsed via sys.environment.read(bool)
-  and gated on TF_DSV41_GM_V2 != 0 at kernel load time (o.f.gm_fp8 != null is the
-  single thread-safe source of truth; zero mutable globals).
 ---
+ zig/build/dsv41_units.zig                     |   1 +
+ zig/kernels/cuda/exl3_block/x3gm_fp8.cu       |  55 ++
+ zig/kernels/cuda/exl3_block/x3gm_fp8.cuh      | 558 ++++++++++++++++++
+ zig/src/cuda/exl3_block_exl3.zig              |  30 +
+ zig/src/cuda/exl3_block_x3gm.zig              | 121 ++++
+ .../deepseek_v41/env_validate_test.zig        |   2 +-
+ zig/src/families/deepseek_v41/kernels.zig     |  35 ++
+ .../families/deepseek_v41/kernels_replay.zig  |   2 +-
+ .../deepseek_v41/kernels_replay_experts.zig   |  76 ++-
+ zig/src/platform/environment_dsv41_rules.zig  |   1 +
+ 10 files changed, 873 insertions(+), 8 deletions(-)
+ create mode 100644 zig/kernels/cuda/exl3_block/x3gm_fp8.cu
+ create mode 100644 zig/kernels/cuda/exl3_block/x3gm_fp8.cuh
+
 diff --git a/zig/build/dsv41_units.zig b/zig/build/dsv41_units.zig
 index 5f3efbcb..f8738511 100644
 --- a/zig/build/dsv41_units.zig
@@ -1112,10 +1113,10 @@ index 19ac5392..34ddb918 100644
 +    }
 +}
 diff --git a/zig/src/platform/environment_dsv41_rules.zig b/zig/src/platform/environment_dsv41_rules.zig
-index 8ec73002..5c32284a 100644
+index 15dbdb13..e4f1fce7 100644
 --- a/zig/src/platform/environment_dsv41_rules.zig
 +++ b/zig/src/platform/environment_dsv41_rules.zig
-@@ -48,6 +48,7 @@ pub const rules = [_]Rule{
+@@ -49,6 +49,7 @@ pub const rules = [_]Rule{
      .{ .name = "TF_DSV41_DSPARK_FORCE_W", .scope = .dsv41, .kind = .u32, .min = 0, .max = 5, .forms = "0 (auto) or forced DSpark width 1..5 for controlled ablations" },
      .{ .name = "TF_DSV41_DSPARK_EMIT_J", .scope = .dsv41, .kind = .u32, .min = 0, .max = 5, .forms = "0 (J==W) or decoupled FULL Markov emission depth 1..W" },
      .{ .name = "TF_DSV41_PF_DENSE_FP8", .scope = .dsv41, .kind = .flag, .forms = "0 or 1" },
@@ -1123,3 +1124,6 @@ index 8ec73002..5c32284a 100644
      .{ .name = "TF_DSV41_DRAFT_ATTN_SPLIT_ROWS", .scope = .dsv41, .kind = .u32, .min = 1, .max = 16, .forms = "a whole row count from 1 to 16" },
      .{ .name = "TF_DSV41_DRAFT_CHAIN_CUDA", .scope = .dsv41, .kind = .flag, .forms = "0 or 1" },
      .{ .name = "TF_DSV41_MARGIN_CAL", .scope = .dsv41, .kind = .flag, .forms = "0 or 1" },
+-- 
+2.43.0
+

@@ -1,8 +1,7 @@
-From b19b919d04b130c31ce1d7ab54c4457a234b5143 Mon Sep 17 00:00:00 2001
+From ead36de8851abc5ef5de2add057bc4400127f862 Mon Sep 17 00:00:00 2001
 From: zero <zero@spark-gold.lan>
-Date: Fri, 18 Dec 2026 06:34:31 +0000
-Subject: [PATCH] dsv41: 0112 prefill MoE BF16 y + combine_add_bf16, Tensor
- Core router, and collective-safe persistent 4K workspace
+Date: Sun, 20 Dec 2026 06:50:02 +0000
+Subject: [PATCH] dsv41: 0120 pf bf16y, router tc, persistent 4k workspace
 
 ---
  zig/kernels/cuda/deepseek_v41/router_gemv.cu  | 18 ++++++++
@@ -222,7 +221,7 @@ index dd6328da..876acfb8 100644
      try std.testing.expectEqual(GmShape{ .threads = 512, .smem = 55296 }, gmFp8Shape(2, 2, .{ 1, 8, 4, 3, 4 }));
      try std.testing.expectEqual(GmShape{ .threads = 512, .smem = 43008 }, gmFp8Shape(2, 1, .{ 1, 8, 4, 3, 4 }));
 diff --git a/zig/src/families/deepseek_v41/block.zig b/zig/src/families/deepseek_v41/block.zig
-index f4360c4f..e5d102c3 100644
+index 724ec17b..96ec540b 100644
 --- a/zig/src/families/deepseek_v41/block.zig
 +++ b/zig/src/families/deepseek_v41/block.zig
 @@ -104,6 +104,8 @@ pub const Options = struct {
@@ -485,10 +484,10 @@ index f10ad304..1c622971 100644
      pf.state(f).mode = try prefillMode(&env);
      pf.state(f).k4 = big;
 diff --git a/zig/src/platform/environment_dsv41_rules.zig b/zig/src/platform/environment_dsv41_rules.zig
-index 5c32284a..00ce3b01 100644
+index e4f1fce7..f5068db2 100644
 --- a/zig/src/platform/environment_dsv41_rules.zig
 +++ b/zig/src/platform/environment_dsv41_rules.zig
-@@ -49,6 +49,9 @@ pub const rules = [_]Rule{
+@@ -50,6 +50,9 @@ pub const rules = [_]Rule{
      .{ .name = "TF_DSV41_DSPARK_EMIT_J", .scope = .dsv41, .kind = .u32, .min = 0, .max = 5, .forms = "0 (J==W) or decoupled FULL Markov emission depth 1..W" },
      .{ .name = "TF_DSV41_PF_DENSE_FP8", .scope = .dsv41, .kind = .flag, .forms = "0 or 1" },
      .{ .name = "TF_DSV41_PF_MOE_FP8", .scope = .dsv41, .kind = .flag, .forms = "0 or 1" },
