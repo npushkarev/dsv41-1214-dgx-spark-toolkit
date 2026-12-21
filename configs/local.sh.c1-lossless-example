@@ -1,7 +1,7 @@
 # 2x NVIDIA DGX Spark (GB10, dual-rail 200GbE ConnectX-7 RoCEv2)
 # C=1 Single-Stream Turbo + 4K Prefill + FP8 Engram/MoE Profile for DeepSeek-V4.1-Flash-1214
 #
-# Tested against MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks (v1.5.1+ + patches 0119-0122, GB10 driver 595.112.07)
+# Tested against MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks (v1.5.2 + patches 0119-0122, GB10 driver 595.112.07)
 # with mandatory Performance + Intelligence Gate (5/5 math, 32K/50.5K/60.2K/122.4K needles, executable Python,
 # toolcheck, anthropiccheck, session_marks_check):
 #   - 50.5K-60.2K cold prefill: 3,545-3,727 tok/s (+25% vs v1.4.2; warm 50.5K hit 0.355 s, 0 PF_4K fallbacks)
@@ -32,9 +32,11 @@ PORT=8888
 API_KEY=0
 CONTEXT=1048576
 
-# Shared FP8 MLA KV pool: 1572864 (1.5M) keeps full 1M per-stream context while leaving 6.54 / 5.46 GiB
-# free RAM on head / worker so PF_4K's transient 2.36 GiB workspace stays comfortably above FLOOR_HARD_GIB=2.0.
-POOL_TOKENS=1572864
+# Shared FP8 MLA KV pool: v1.5.2 memory reclaim (ARENA=pack + EX_STACKS=1 + STREAM_LAZY=1 + NCCL 8 conns)
+# frees ~6 GiB/node, unlocking full 2x 1M pool (2097152, 3.50 GiB/rank) with 10.6 / 9.2 GiB free at boot
+# and 7.5 / 6.4 GiB free even under 50.5K load with PF_WS_KEEP=1 (2.31 GiB) resident.
+# (On older v1.4.x builds without v1.5.2 reclaim, use POOL_TOKENS=1572864 and SESSION_RAM_MIB=512.)
+POOL_TOKENS=2097152
 
 # NOTE: Do NOT set PARALLEL=1 — TensorFold disables slot_drafts (MARKOV_FP8, DRAFT_CHAIN_CUDA)
 # when slots == 1. PARALLEL=2 keeps full graphed W5 Markov-Gumbel drafting while minimizing RAM overhead.
@@ -63,7 +65,7 @@ SPARK_ATTIC=auto
 # Multi-slot prompt prefix cache (supported out of the box in MiaAI-Lab v1.4+).
 # Raises multi-turn 50K-103K cache hits to 99.9% (~0.40-0.50 s warm TTFT).
 SESSION_SLOTS=1
-SESSION_RAM_MIB=512
+SESSION_RAM_MIB=2048
 
 # Keep EMC=0 (EMC=1 disables MARKOV_FULL/MARKOV_FP8 and regresses C=1 decode by -9% to -15%).
 EMC=0
@@ -111,28 +113,26 @@ PF_WS_SHARE=1
 GM_GU2=1
 PREFILL_PIECES=0
 
-# --- v1.4.5+ & Patches 0111-0114 Native FP8 MoE/Engram + C=1 Decode Turbo ---
-# 0111: Native sm_121 FP8 QMMA.16832 routed MoE EXL3 prefill across all 7 K2 widths {3,4,5,6,7,8,10}.
-# 0112: BF16 down2 epilogue + Tensor Core router + persistent 4K workspace -> 3,529-3,636 tok/s cold prefill.
-# 0113: C=1 decode/verify turbo + DSML orphan parameter recovery (active by default when 0113 is applied).
-# 0114: FP8 E4M3 Engram W_K/W_V (-157.2 MB/rank, 2.0x Engram decode) + CUDA fuse_dec (5.8-7.6x) +
-#       100% bit-exact x3seg.rot_in (1.78-2.10x) + paired router_group_rot (default ON; set =0 to A/B disable).
+# --- v1.5.2 + Patches 0119-0122 (RoCE ext-verbs/TD inline<=924B, L2PF skip_ix, ARENA=pack, #284 vision unload) ---
+# 0119: Native sm_121 FP8 QMMA.16832 routed MoE EXL3 prefill across all 7 K2 widths {3,4,5,6,7,8,10}.
+# 0120: BF16 down2 epilogue + Tensor Core router + persistent 4K workspace -> 3,706-3,727 tok/s 50.5K cold prefill.
+# 0121: C=1 decode/verify turbo + DSML orphan parameter recovery merged onto 0116 (active by default when applied).
+# 0122: Opt-in FP8 E4M3 Engram W_K/W_V (ENGRAM_WKV_FP8=1, defaults to 0; -157.2 MB/rank, 2.0x decode) +
+#       bit-exact CUDA fuse_dec (5.8-7.6x), x3seg.rot_in (1.78-2.10x), paired router_group_rot.
 PF_MOE_FP8=1
 PF_MOE_BF16_Y=1
 PF_ROUTER_TC=1
 PF_WS_KEEP=1
+PF_WS_FLOOR_GIB=2.0
 ENGRAM_WKV_FP8=1
 CUDA_FUSE_DEC=1
 VISION_MALLOC_TUNING=1
 SESSION_MARKS=1
 LOOP_GUARD=1
 
-# --- v1.5.1+ + patches 0119-0122 (RoCE ext-verbs/TD inline<=924B, L2PF skip_ix, #284 vision unload) ---
-# Preserve 4K prefill workspace admission (2.31 GiB) alongside v1.4.6+ GRAPH_FLOOR_GIB=3.5
-PF_WS_FLOOR_GIB=2.0
-# Opt-in FP8 E4M3 Engram WKV (0122 defaults to 0): -157.2 MB/rank, 2x Engram decode
-ENGRAM_WKV_FP8=1
-# Avoid graph eviction during mixed short + 50K-120K prompts while unloading idle vision weights (#284)
-GRAPHS_MAX=48
-PROGRAMS_MAX=96
+# Utilize v1.5.2 reclaimed RAM (~6 GiB/node freed): 4x Engram LRU cache (eliminates NVMe engram gate stalls),
+# 96 CUDA graphs (0 evictions across mixed short + 50K-120K prompts), and 60s idle vision unload (#284).
+ENGRAM_CACHE=2097152
+GRAPHS_MAX=96
+PROGRAMS_MAX=128
 VISION_IDLE_UNLOAD_S=60
