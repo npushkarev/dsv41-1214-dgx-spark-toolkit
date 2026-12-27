@@ -25,6 +25,7 @@ jobs:
           bash -n scripts/reclaim_kdump_ram.sh
           bash -n systemd/supervise.sh
           bash -n configs/local.sh.c1-lossless-example
+          bash -n configs/local.sh.v161-full-iq-example
 
       - name: Python syntax & JSON validation
         run: |

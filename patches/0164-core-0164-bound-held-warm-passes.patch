@@ -1,0 +1,257 @@
+From 0e4db66b7ac7aefca2b46870d1950aa5f32dd9e9 Mon Sep 17 00:00:00 2001
+From: TensorFold Patch Port <zero@spark-2>
+Date: Sun, 27 Dec 2026 08:21:23 +0000
+Subject: [PATCH] core: 0164 bound held warm passes and supersede older passes
+ of the same conversation
+
+Port TensorFold #12160 / PR #12161 onto 83b5b7f1 + 0001..0163:
+
+- Add lane_host_warm.isWarm, held_most = 32, supersede, and extends,
+  plus lane_host_end.cancelPending so submitting a background prompt-only
+  warm pass (background and max_tokens == 0) cancels any older queued
+  warm pass of the same conversation (same scope, cacheSalt, and cacheKey
+  prefix) and caps total held warm passes at 32 (evicting oldest first).
+- Invoke lane_host_warm.supersede from LaneHost.submitFn under the host
+  lock and record the approved lane_host.zig SHA-256 in
+  pocket-serving-approved.tsv.
+- Add lane_host_held_warm_test.zig wired into lane_host_tests.zig and
+  zig/build/lane_halt_host.zig (test-held-warm-host).
+---
+ zig/build/lane_halt_host.zig                  |   1 +
+ zig/src/core/lane_host.zig                    |   1 +
+ zig/src/core/lane_host_end.zig                |   5 +
+ zig/src/core/lane_host_held_warm_test.zig     | 109 ++++++++++++++++++
+ zig/src/core/lane_host_tests.zig              |   1 +
+ zig/src/core/lane_host_warm.zig               |  32 +++++
+ .../fixtures/pocket-serving-approved.tsv      |   1 +
+ 7 files changed, 150 insertions(+)
+ create mode 100644 zig/src/core/lane_host_held_warm_test.zig
+
+diff --git a/zig/build/lane_halt_host.zig b/zig/build/lane_halt_host.zig
+index 00edfb3f..1499461d 100644
+--- a/zig/build/lane_halt_host.zig
++++ b/zig/build/lane_halt_host.zig
+@@ -42,6 +42,7 @@ pub fn steps(b: *std.Build) void {
+     b.step("test-lane-lone-host", "Existing lone-driver handoff and reclaim with a fake backend").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = api, .filters = &.{"lone driver"} })).step);
+     const lane_api = b.step("test-lane-api-host", "Shared lane host and engine API CPU regressions");
+     _ = @import("shard_helper.zig").attach(b, lane_api, b.addTest(.{ .root_module = api }), 4);
++    b.step("test-held-warm-host", "Held warm passes stay bounded and supersede older passes of the same conversation").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = api, .filters = &.{"held warm:"} })).step);
+     b.step("test-drafter-shared-prices-host", "Legacy drafter prices and explicitly measured shared rounds through the real configuration").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = lanes, .filters = &.{"drafter shared prices:"} })).step);
+     b.step("test-shared-price-learning-host", "Independent plain prices and signed row learning together without devices").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = lanes, .filters = &.{ "shared combined prices:", "shared price modes:" } })).step);
+     b.step("test-hold-pass-host", "A drafter's timed hold pass priced against copy rounds under a legacy cap, without devices").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = lanes, .filters = &.{"hold pass:"} })).step);
+diff --git a/zig/src/core/lane_host.zig b/zig/src/core/lane_host.zig
+index e297e6e8..bee357a5 100644
+--- a/zig/src/core/lane_host.zig
++++ b/zig/src/core/lane_host.zig
+@@ -245,6 +245,7 @@ pub const LaneHost = struct {
+             h.gpa.destroy(job);
+             return error.Busy;
+         };
++        @import("lane_host_warm.zig").supersede(h, job);
+         h.load.started += 1;
+         h.wake.signal(h.io);
+     }
+diff --git a/zig/src/core/lane_host_end.zig b/zig/src/core/lane_host_end.zig
+index f1e91bf4..1b6c3133 100644
+--- a/zig/src/core/lane_host_end.zig
++++ b/zig/src/core/lane_host_end.zig
+@@ -8,6 +8,11 @@ const load = @import("lane_host_load.zig");
+ const LaneHost = @import("lane_host.zig").LaneHost;
+ const Job = LaneHost.Job;
+ 
++/// Whether `id` is already queued in `h.cancels` (caller holds the lock).
++pub fn cancelPending(h: *const LaneHost, id: @import("engine_api.zig").Id) bool {
++    return std.mem.indexOfScalar(@import("engine_api.zig").Id, h.cancels.items, id) != null;
++}
++
+ /// Cancels queued and admitted jobs named since the last round; the names are taken whole, so none is lost to memory.
+ pub fn takeCancels(h: *LaneHost) void {
+     h.lock();
+diff --git a/zig/src/core/lane_host_held_warm_test.zig b/zig/src/core/lane_host_held_warm_test.zig
+new file mode 100644
+index 00000000..151595ff
+--- /dev/null
++++ b/zig/src/core/lane_host_held_warm_test.zig
+@@ -0,0 +1,109 @@
++//! Held warm passes stay bounded while foreground work never lets the engine go idle.
++const std = @import("std");
++const api = @import("engine_api.zig");
++const lanes = @import("lanes");
++const ends = @import("lane_host_end.zig");
++const warm = @import("lane_host_warm.zig");
++const LaneHost = @import("lane_host.zig").LaneHost;
++const Request = api.Request;
++const t = std.testing;
++
++/// A host that never runs: its queue holds what `submit` leaves there, and each finished id is recorded.
++const Rig = struct {
++    cfg: lanes.Config,
++    target: lanes.fake.Fake = .{ .gpa = t.allocator },
++    clock: lanes.fake.FixedClock = .{},
++    core: lanes.Engine = undefined,
++    host: LaneHost = undefined,
++    ended: std.ArrayList(api.Id) = .empty,
++
++    fn init(r: *Rig) !void {
++        r.* = .{ .cfg = try lanes.Config.init(t.allocator, .{}, 1, 0) };
++        r.core = lanes.Engine.init(t.allocator, &r.cfg, r.target.backend(), r.clock.clock());
++        r.host = LaneHost.init(t.allocator, t.io, &r.core, .{ .lanes = 1, .warm_turns = true });
++    }
++
++    fn deinit(r: *Rig) void {
++        for (r.host.queued.items) |job| t.allocator.destroy(job);
++        r.host.queued.deinit(t.allocator);
++        r.host.cancels.deinit(t.allocator);
++        r.ended.deinit(t.allocator);
++        r.core.deinit();
++        r.target.deinit();
++        r.cfg.deinit(t.allocator);
++    }
++
++    fn event(ctx: *anyopaque, id: api.Id, e: *const api.Event) void {
++        const r: *Rig = @ptrCast(@alignCast(ctx));
++        if (e.* != .finished) return;
++        t.expectEqual(api.Reason.cancelled, e.finished.reason) catch unreachable;
++        r.ended.append(t.allocator, id) catch unreachable;
++    }
++
++    /// Submits `request` as `id`, then ends what that cancelled as the engine thread does between rounds.
++    fn submit(r: *Rig, id: api.Id, request: *const Request) !void {
++        try r.host.engine().submit(id, request, .{ .ctx = r, .event = event });
++        ends.takeCancels(&r.host);
++    }
++
++    fn expectQueued(r: *const Rig, ids: []const api.Id) !void {
++        try t.expectEqual(ids.len, r.host.queued.items.len);
++        for (ids, r.host.queued.items) |id, job| try t.expectEqual(id, job.id);
++    }
++};
++
++fn pass(prompt: []const u32) Request {
++    return .{ .prompt = prompt, .max_tokens = 0, .background = true };
++}
++
++test "held warm: a conversation's newer pass ends its older one and leaves every other job queued" {
++    var r: Rig = undefined;
++    try r.init();
++    defer r.deinit();
++    const turn1 = pass(&.{ 1, 2, 3 });
++    const turn2 = pass(&.{ 1, 2, 3, 4, 5 });
++    const other = pass(&.{ 1, 2, 9 });
++    var salted = turn1;
++    salted.salted = true;
++    salted.cache_salt = 7;
++    var scoped = turn1;
++    scoped.scope = 7;
++    const chat: Request = .{ .prompt = &.{ 1, 2, 3 }, .max_tokens = 4 };
++    const batch: Request = .{ .prompt = &.{ 1, 2, 3 }, .max_tokens = 4, .background = true };
++    for ([_]*const Request{ &chat, &turn1, &other, &salted, &scoped, &batch }, 1..) |request, id| try r.submit(id, request);
++    try r.expectQueued(&.{ 1, 2, 3, 4, 5, 6 });
++
++    try r.submit(7, &turn2);
++    try r.expectQueued(&.{ 1, 3, 4, 5, 6, 7 });
++    try t.expectEqualSlices(api.Id, &.{2}, r.ended.items);
++}
++
++test "held warm: an image conversation's pass is matched by its cache key, not its placeholders" {
++    var r: Rig = undefined;
++    try r.init();
++    defer r.deinit();
++    var cat = pass(&.{ 1, 0, 0 });
++    cat.cache_key = &.{ 1, 50, 51 };
++    var dog = pass(&.{ 1, 0, 0, 4 });
++    dog.cache_key = &.{ 1, 60, 61, 4 };
++    try r.submit(1, &cat);
++    try r.submit(2, &dog);
++    try r.expectQueued(&.{ 1, 2 });
++}
++
++test "held warm: distinct conversations never queue more than the bound, and the oldest passes go first" {
++    var r: Rig = undefined;
++    try r.init();
++    defer r.deinit();
++    const over = 5;
++    var prompts: [warm.held_most + over][1]u32 = undefined;
++    var requests: [prompts.len]Request = undefined;
++    for (&prompts, &requests, 1..) |*prompt, *request, id| {
++        prompt.* = .{@intCast(id)};
++        request.* = pass(prompt);
++        try r.submit(id, request);
++        try t.expect(r.host.queued.items.len <= warm.held_most);
++    }
++    try t.expectEqual(@as(usize, warm.held_most), r.host.queued.items.len);
++    try t.expectEqualSlices(api.Id, &.{ 1, 2, 3, 4, 5 }, r.ended.items);
++}
+diff --git a/zig/src/core/lane_host_tests.zig b/zig/src/core/lane_host_tests.zig
+index 2b53fb22..7bcbbf39 100644
+--- a/zig/src/core/lane_host_tests.zig
++++ b/zig/src/core/lane_host_tests.zig
+@@ -61,4 +61,5 @@ test {
+ 
+ test {
+     _ = @import("lane_host_backend_why_test.zig");
++    _ = @import("lane_host_held_warm_test.zig");
+ }
+diff --git a/zig/src/core/lane_host_warm.zig b/zig/src/core/lane_host_warm.zig
+index ee3f0b48..9ca608c5 100644
+--- a/zig/src/core/lane_host_warm.zig
++++ b/zig/src/core/lane_host_warm.zig
+@@ -1,7 +1,10 @@
+ //! A lane host's warm pass: a prompt-only request on a `warm_turns` engine, prefilled so the cache keeps its end.
++const std = @import("std");
++const ends = @import("lane_host_end.zig");
+ const LaneHost = @import("lane_host.zig").LaneHost;
+ const Job = LaneHost.Job;
+ const Store = @import("prompt_cache.zig").Store;
++const Request = @import("engine_api.zig").Request;
+ 
+ /// A prompt-only pass on a `warm_turns` engine: the backend prefills, the cache keeps its end (a mark, if keyed on)
+ pub fn pass(h: *LaneHost, job: *Job, began: i96) bool {
+@@ -52,6 +55,35 @@ fn keepsEnd(store: *const Store, job: *const Job) bool {
+         (!store.rules.warm_usable or store.usable(@intCast(job.request.prompt.len), job.request.chunks));
+ }
+ 
++/// Whether `job` is a background prompt-only warm pass.
++pub fn isWarm(job: *const Job) bool {
++    return job.request.background and job.request.max_tokens == 0;
++}
++
++/// Warm passes held at most: each keeps its conversation in memory until the engine goes idle.
++pub const held_most = 32;
++
++/// Once warm `job` is queued (lock held): cancels the held passes it extends, then the oldest beyond `held_most`.
++pub fn supersede(h: *LaneHost, job: *const Job) void {
++    if (!isWarm(job)) return;
++    var kept: usize = 1; // `job` itself
++    var i = h.queued.items.len;
++    while (i > 0) {
++        i -= 1;
++        const old = h.queued.items[i];
++        if (old == job or !isWarm(old) or ends.cancelPending(h, old.id)) continue;
++        if (kept < held_most and !extends(job.request, old.request)) {
++            kept += 1;
++        } else h.cancels.append(h.gpa, old.id) catch return; // no memory to name it: it stays queued
++    }
++}
++
++/// Whether `next` continues the conversation `old` prefills, in the same scope and under the same salt.
++fn extends(next: *const Request, old: *const Request) bool {
++    return next.scope == old.scope and next.cacheSalt() == old.cacheSalt() and
++        std.mem.startsWith(u32, next.cacheKey(), old.cacheKey());
++}
++
+ /// Work a background pass gives way to: a queued foreground request, another prompt filling, a decoding stream.
+ pub fn otherWork(h: *const LaneHost, job: *const Job) bool {
+     for (h.filling.items) |j| if (j != job) return true; // the lane thread's own list: the pass runs on it
+diff --git a/zig/tests/fixtures/pocket-serving-approved.tsv b/zig/tests/fixtures/pocket-serving-approved.tsv
+index 1dca4092..2f311a0c 100644
+--- a/zig/tests/fixtures/pocket-serving-approved.tsv
++++ b/zig/tests/fixtures/pocket-serving-approved.tsv
+@@ -64,3 +64,4 @@ zig/src/cuda/qmmf.zig	2d1ab1d6c2cf636a20427b93839a902df01cf54962f77bc9ff96b49040
+ zig/kernels/cuda/mma4.cuh	17fc08c5b3bd47162d171af125283e72a841617c23727e2f8333dc9515634565	0	commits 3b7aa14af, e9c863c4a (#5988); sm_120/sm_121 preprocessor branch (SM120_ALL or SM121_ALL) ahead of the unchanged >=890 mma_fp8 path, all other targets compile identical code; TFQ5 prompt +5-8% on RTX 5060 Ti
+ zig/kernels/cuda/prompt16.cu	877aa6d2eb25fef8c5f91a340613b60123621a096f89a63262e02d13b14ec3aa	0	#4951 adds the 16x128 FP8 prompt tile; exact-byte dispatch and output-extent gates
+ zig/src/cuda/nvfp4.zig	2d8026531a9162a1b0ec00a3bec4c43f0bcdbc2c30b922a322d2c35271c9c5ba	0	#4951 resolves the optional symbol only on SM120/82 and dispatches only K5120/N1024/M17..128
++zig/src/core/lane_host.zig	57425751c3a67fe417625d0059576aff762b78e6ba13546f67e7b70b83319921	0	#12161: submit ends the held warm passes a new one supersedes, decode unchanged
+-- 
+2.43.0
+
