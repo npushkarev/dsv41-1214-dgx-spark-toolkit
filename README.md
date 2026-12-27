@@ -100,23 +100,23 @@ Built on **`MiaAI-Lab v1.6.1+`** (`TensorFold 83b5b7f1` + `0001–0165`), [`conf
 
 | Patch | Issue / Upstream | What It Fixes / Adds |
 |---|---|---|
-| [`0160`](patches/0160-server-0160-dsml-auto-grammar-and-ascii-recovery.patch) | `#329` | Triggers `TOOL_GRAMMAR=1` auto-mode on DeepSeek-V4.1 native `<｜DSML｜ calls>` & `<｜DSML｜tool_calls>`, recovers spaced-ASCII `< \| DSML \| calls>` drift on both whole and streaming replies, and safely unwraps mutated `invoke name="tool_call"` wrappers while rejecting unoffered tools. |
-| [`0161`](patches/0161-server-0161-tool-choice-none-suppress-and-truncated-opener.patch) | `#336` | Fixes `stripSuppressed` for truncated DSML openers at `max_tokens` and adds opt-in decode-time DSML suppression grammar (`TOOL_NONE_GRAMMAR=1` / `TENSORFOLD_TOOL_NONE_GRAMMAR=1` / `TF_DSV41_TOOL_NONE_GRAMMAR=1`) under `tool_choice: "none"` with `tools` offered. |
+| [`0160`](patches/0160-server-0160-dsml-auto-grammar-and-ascii-recovery.patch) | `#329` ([PR `#353`](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/353)) | Triggers `TOOL_GRAMMAR=1` auto-mode on DeepSeek-V4.1 native `<｜DSML｜ calls>` & `<｜DSML｜tool_calls>`, recovers spaced-ASCII `< \| DSML \| calls>` drift on both whole and streaming replies, and safely unwraps mutated `invoke name="tool_call"` wrappers while rejecting unoffered tools. |
+| [`0161`](patches/0161-server-0161-tool-choice-none-suppress-and-truncated-opener.patch) | `#336` ([PR `#352`](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/352)) | Fixes `stripSuppressed` for truncated DSML openers at `max_tokens` and adds opt-in decode-time DSML suppression grammar (`TOOL_NONE_GRAMMAR=1` / `TENSORFOLD_TOOL_NONE_GRAMMAR=1` / `TF_DSV41_TOOL_NONE_GRAMMAR=1`) under `tool_choice: "none"` with `tools` offered. |
 | [`0162`](patches/0162-dsv41-0162-calib-config-id-comm-backend.patch) | `#346` / `#348` | Hashes resolved communicator backend (`roce`/`nccl`) + `TF_COMM_BACKEND` into `calibConfigId` (`dsv41-calib-v14-comm`) and writes `meta.comm` into `calib-zig-*.json` so NCCL cost tables are never mis-reused on RoCE (or vice versa). |
 | [`0163`](patches/0163-sessions-0163-identity-evict-and-disk-fault-survival.patch) | `#337` / `TensorFold #11885` | Keys cross-rank session spills (`op_sess_admit`), restores (`restoreOn`), and rewinds (`rewindOn`) by stable logical entry identity (`session_protocol` bumped to `v7`); lets followers survive single-rank NVMe file write refusals (sync + async parks) instead of crashing; replaces stale NVMe files on re-save, enables multi-rank `fresh_start`, and removes the over-strict `Pool.Slot.ensure` page check. |
 | [`0164`](patches/0164-core-0164-bound-held-warm-passes.patch) | `TensorFold #12160` / `PR #12161` | Caps held idle-only background `warm` passes (`max_tokens == 0`) at `32` (evicting oldest first) and cancels/supersedes older queued warm turns of the same conversation. |
-| [`0165`](patches/0165-dsv41-0165-engram-io-reap-timeout-and-gate-wait.patch) | `#295` | Hardens Engram IO/gate against silent NVMe stalls exceeding RoCE's `120 s` watchdog: zero-spin `45 s` `IORING_ENTER_EXT_ARG` `waitRing` timeout (`-ETIME` → `EngramReadFailed`), matching `45 s` `aioReap` deadline, and lowers `TF_DSV41_ENGRAM_WAIT_S` default from `300 s` to `60 s`. |
+| [`0165`](patches/0165-dsv41-0165-engram-io-reap-timeout-and-gate-wait.patch) | `#295` ([PR `#354`](https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks/pull/354)) | Hardens Engram IO/gate against silent NVMe stalls exceeding RoCE's `120 s` watchdog: zero-spin `45 s` `IORING_ENTER_EXT_ARG` `waitRing` timeout (`-ETIME` → `EngramReadFailed`), matching `45 s` `aioReap` deadline, and lowers `TF_DSV41_ENGRAM_WAIT_S` default from `300 s` to `60 s`. |
 
 ### Expanded Engram / KV Cache Math (`configs/local.sh.v161-full-iq-example`)
 
 TensorFold's Engram LRU `RecordMap` uses power-of-two bucket capacities and resizes at a **`0.7`** load factor:
 - For a **`4M`-slot (`4,194,304`)** table, the `70%` threshold is **`0.7 × 4,194,304 = 2,936,012.8`**.
-- Setting the non-power-of-2 sweet spot **`ENGRAM_CACHE=2936000`** stays **just below `0.7 × 4M`**, fitting inside the **same `4M`-slot hash table** as `2M` (`2,097,152`) without doubling to `8M` slots — delivering **`2.80×` cached Engram rows vs `1M` (`1,048,576`)** (`+40%` vs `2M`) for only **`+1.00 GiB/rank`**.
-- Paired with **`POOL_TOKENS=2097152`** (`2×1M` shared FP8 MLA KV pool, `3.50 GiB/rank`), **`GRAPHS_MAX=96`** (`78/96` held, `0` graph evictions), **`PROGRAMS_MAX=192`** (`2 × GRAPHS_MAX`), **`SESSION_RAM_MIB=1024`** (`1 GiB` hot RAM prefix cache on rank 0), and **`SESSION_DISK_KEEP=4`** (`4` NVMe-persisted sessions protected by `0163`).
+- Setting the non-power-of-2 sweet spot **`ENGRAM_CACHE=2936000`** (or **`2930000`** to keep `6,012` slots of margin so an in-flight batch at full cache never doubles `RecordMap` to `8M`) stays **below `0.7 × 4M`**, fitting inside the **same `4M`-slot hash table** as `2M` (`2,097,152`) without doubling to `8M` slots — delivering **`2.80×` cached Engram rows vs `1M` (`1,048,576`)** (`+40%` vs `2M`) for only **`+1.00 GiB/rank`**. Across `7+ hours` of continuous serving (`902K` prompt tokens including `128K` + `256K`), total `io_uring O_DIRECT` Engram NVMe reads were just `2.8–4.0 GiB` with only `2` head / `1` worker slow-gate warnings.
+- Paired with **`POOL_TOKENS=2097152`** (`2×1M` shared FP8 MLA KV pool, `3.50 GiB/rank`), **`GRAPHS_MAX=96`** (`78/96` held at `50K`, `110` split graphs held at `256K`, **`0` graph evictions**), **`PROGRAMS_MAX=192`** (`2 × GRAPHS_MAX`), **`SESSION_RAM_MIB=1024`** (`1 GiB` hot RAM prefix cache on rank 0), and **`SESSION_DISK_KEEP=4`** (`4` NVMe-persisted sessions protected by `0163`).
 
-### Live 2× DGX Spark Verification (`benchmarks/verify_v161_stack.py`)
+### Live 2× DGX Spark Verification (`benchmarks/verify_v161_stack.py` + `128K–256K` Stress)
 
-Both waves run Full-IQ (`EXPERT_TOPP=` empty, `DS_EXPERT_TOPP=0.85 MODE=1`, `ENGRAM_X8=1`, `ROUTER_EXACT=1`, `TOOL_GRAMMAR=1`, `TOOL_NONE_GRAMMAR=1`, `VISION=1`). Wave 2 passed **`17/17` cluster health checks** with **`0` fatal/error lines** across head, worker, and vision containers and **`0` CUDA graph evictions** (`78/96` graphs held):
+Both waves run Full-IQ (`EXPERT_TOPP=` empty, `DS_EXPERT_TOPP=0.85 MODE=1`, `ENGRAM_X8=1`, `ROUTER_EXACT=1`, `TOOL_GRAMMAR=1`, `TOOL_NONE_GRAMMAR=1`, `VISION=1`). Wave 2 passed **`17/17` cluster health checks** with **`0` fatal/error lines** across head, worker, and vision containers and **`0` CUDA graph evictions** through `256K` context:
 
 | Check / Metric | Wave 1 (`0001–0162`, Full-IQ · `1M` Engram / `1.5M` KV / `G=48`) | **Wave 2 (`0001–0165`, Full-IQ · `2.936M` Engram / `2M` KV / `G=96`)** |
 |---|---|---|
@@ -130,8 +130,10 @@ Both waves run Full-IQ (`EXPERT_TOPP=` empty, `DS_EXPERT_TOPP=0.85 MODE=1`, `ENG
 | **`#338` JsonCopy `write_file` (`128`-line Python)** | `206.66 tok/s` decode (`178.96` e2e, `128/128` exact) | **`208.88 tok/s`** (`180.78` e2e, `128/128` exact) |
 | **`~50K` cold prefill (`49,161 tok`, `3/3` needles)** | `3,666.9 tok/s` (`13.41 s`, `3/3` needles) | **`3,649.6 tok/s`** (`13.47 s`, `3/3` needles) |
 | **`~50K` warm `prompt_memo` (`VISION=1`)** | `0.350 s` prefill (`0.414 s` TTFT, `99.87%` cached) | **`0.353 s`** (`0.369 s` TTFT, `99.87%` hit) |
-| **`MemAvailable` head (before → `50K` min)** | `10.17 → 7.57 GiB` | **`9.79 → 7.06 GiB`** min (`7.40 GiB` steady; `78/96` graphs, `0` evicts) |
-| **`MemAvailable` worker (before → `50K` min)** | `8.65 → 5.80 GiB` | **`7.70 → 4.89 GiB`** min (`5.13 GiB` steady; `78/96` graphs, `0` evicts) |
+| **`128K` cold prefill (`128,259 tok`, `3/3` needles) & warm** | — | **`3,658.7 tok/s`** (`35.06 s`) · warm **`0.494 s`** TTFT (`99.77%`) · decode **`65.04`** cold / **`107.34 tok/s`** warm |
+| **`256K` cold prefill (`256,893 tok`, `3/3` needles) & warm** | — | **`3,476.8 tok/s`** (`73.89 s`) · warm **`0.464 s`** TTFT (`99.93%`) · decode **`78.90`** cold / **`104.13 tok/s`** warm |
+| **`MemAvailable` head (`50K` / `256K` peak min)** | `10.17 → 7.57 GiB` (`50K`) | **`7.06 GiB`** (`50K`) · **`6.24 GiB`** (`256K` min; `0` graph evicts) |
+| **`MemAvailable` worker (`50K` / `256K` peak min)** | `8.65 → 5.80 GiB` (`50K`) | **`4.89 GiB`** (`50K`) · **`4.52 GiB`** (`256K` min; `0` graph evicts) |
 
 Reproduce on any 2× DGX Spark cluster with zero external dependencies (Python 3 stdlib only):
 
