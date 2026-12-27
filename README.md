@@ -5,14 +5,15 @@
 [![HF Full Checkpoint](https://img.shields.io/badge/HuggingFace-EXL3%202.9bpw--Ablit%20(Full)-orange)](https://huggingface.co/zerozik/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw-Ablit)
 [![HF Overlay](https://img.shields.io/badge/HuggingFace-EXL3%205.0bpw%20Overlay%20(651MB)-yellow)](https://huggingface.co/zerozik/DeepSeek-V4.1-Flash-1214-EXL3-mul1-wo_b-drowzeys-ablit)
 [![HF Benchmarks](https://img.shields.io/badge/HF%20Dataset-DGX%20Spark%20Benchmarks-green)](https://huggingface.co/datasets/zerozik/dsv41-1214-dgx-spark-benchmarks)
+[![Sec-Audit](https://img.shields.io/badge/AppSec%20Auditor-dsv41--sec--audit%20(10%2F10)-0EA5E9)](https://github.com/npushkarev/dsv41-sec-audit)
 
 <p align="center">
-  <img src="https://img.shields.io/badge/50.5K%20Cold%20Prefill-3%2C727%20tok%2Fs%20(%2B25%25)-76B900?style=for-the-badge&logo=nvidia&logoColor=white" alt="50.5K Prefill">
-  <img src="https://img.shields.io/badge/119K%20Cold%20(3--Needle)-3%2C352%20tok%2Fs-76B900?style=for-the-badge" alt="122.4K Prefill">
-  <img src="https://img.shields.io/badge/T%3D1%20High--Think%20Prose-62.7%E2%80%9367.2%20tok%2Fs-A78BFA?style=for-the-badge" alt="T=1 Prose">
-  <img src="https://img.shields.io/badge/Code%20Edit-193.9%E2%80%93215.4%20tok%2Fs-38BDF8?style=for-the-badge" alt="Code Edit">
-  <img src="https://img.shields.io/badge/GPU%20RAM%20Saved--314.4%20MB-F59E0B?style=for-the-badge" alt="RAM Saved">
-  <img src="https://img.shields.io/badge/Intelligence%20Gate-100%25%20PASS-22C55E?style=for-the-badge" alt="Quality Gate">
+  <img src="https://img.shields.io/badge/Stack-v1.6.1%2B%20Full--IQ%20(0160--0165)-0EA5E9?style=for-the-badge&logo=nvidia&logoColor=white" alt="v1.6.1+ Full-IQ">
+  <img src="https://img.shields.io/badge/128K%20%2F%20256K%20Cold-3%2C659%20%2F%203%2C477%20tok%2Fs-76B900?style=for-the-badge" alt="128K 256K Prefill">
+  <img src="https://img.shields.io/badge/Warm%20Resume-0.46%E2%80%930.49%20s%20(99.9%25)-A78BFA?style=for-the-badge" alt="Warm Resume">
+  <img src="https://img.shields.io/badge/JsonCopy%20Tool%20Write-208.9%20tok%2Fs-38BDF8?style=for-the-badge" alt="JsonCopy">
+  <img src="https://img.shields.io/badge/Boot%20Load-50.3%20s-F59E0B?style=for-the-badge" alt="Boot Load">
+  <img src="https://img.shields.io/badge/AppSec%20Benchmark-10%2F10%20Recall-22C55E?style=for-the-badge" alt="AppSec Benchmark">
 </p>
 
 <p align="center">
@@ -23,6 +24,7 @@ Production companion toolkit for running **[DeepSeek-V4.1-Flash-1214](https://gi
 
 - **One-command `drowzeys λ=3.5` EXL3 `5.0 bpw mul1` overlay installer** (`651 MB` drop-in onto your existing stock checkpoint — no second 199 GiB download, no `exllamav3` build) + full MXFP8 → EXL3 requantizer (`94 s` on 1× Spark).
 - **Verified `300`-generation refusal & consistency evaluation** (`0/300` hard refusals, `0.0%` false refusals) + **61.5K-context multi-turn agentic coding benchmark**.
+- **NEW — Local Defensive AppSec Auditor ([`npushkarev/dsv41-sec-audit`](https://github.com/npushkarev/dsv41-sec-audit)):** zero-dependency 5-stage KV-prefix-cached source-code auditor combining offline `ripgrep` + bundled `semgrep` + `ast-grep` + `bandit`, 5 targeted CWE Hunter playbooks (`--parallel 2`), `T=0.0` Skeptic + SQLite FP memory, minimal unified diff Fixer, **hardened `--network none --read-only` Docker patch verification**, and **SARIF 2.1.0** export — live benchmark on this 2× DGX Spark cluster: **`10/10` (`100.0%`) multi-language recall** (Python/JS/Go/C + `2` bonus real bugs), **`0/4` high/med/crit FPs** on clean-code controls, **`19/19` patches applied**, **`17/19` Docker patch-verify pass**, **`61.04 tok/s`** avg decode.
 - **NEW — `v1.6.1+` Full-IQ + Patches `0160–0165` + Expanded Engram/KV Cache** ([`configs/local.sh.v161-full-iq-example`](configs/local.sh.v161-full-iq-example), [`benchmarks/verify_v161_stack.py`](benchmarks/verify_v161_stack.py)): unpruned Full-IQ backbone (`EXPERT_TOPP=` empty) + lossless drafter-only pruning (`DS_EXPERT_TOPP=0.85 MODE=1`) + bit-exact `ENGRAM_X8=1` & `ROUTER_EXACT=1` + full tool-grammar & cluster hardening (`0160–0165`: `#329`, `#336`, `#346/#348`, `#337`, `TensorFold #12160`, `#295`):
   - **Wave 2 (`0001–0165` Full-IQ + Expanded Cache, `VISION=1`, `17/17` health checks PASS, `0` fatal/error lines across head/worker/vision, `78/96` graphs held / `0` evictions):** **`50.3 s`** engine load (`66 s` cluster ready) · **`100%` PASS** on `#329` auto-mode DSML grammar, `#336` `tool_choice: "none"` (`10/10`, `0` empty / `0` tool_calls / `0` DSML leaks), `#345` `minLength`/`maxLength` + custom `format`, and `#346/#348` `calib meta.comm = "roce"`; **`67.28 tok/s`** greedy prose (`T=0`), **`101.29 tok/s`** fresh code (`T=0`), **`208.88 tok/s`** decode (**`180.78` e2e**, `128/128` lines `100%` exact) on `#338` JsonCopy `write_file`, **`3,649.6 tok/s`** (`13.47 s`, `3/3` needles) on `~50K` cold prefill, **`0.353 s`** prefill (`0.369 s` TTFT, `99.87%` hit) on warm `prompt_memo`, and **`9.79 → 7.06 GiB`** head / **`7.70 → 4.89 GiB`** worker `MemAvailable` min (`7.40` / `5.13 GiB` steady) with `ENGRAM_CACHE=2936000` (`2.80×` cached rows vs `1M` for `+1.00 GiB/rank`), `POOL_TOKENS=2097152`, `GRAPHS_MAX=96`, `PROGRAMS_MAX=192`, `SESSION_RAM_MIB=1024`, and `SESSION_DISK_KEEP=4`.
 - **Single-stream (`C=1`) Turbo + 4K Native FP8 MoE/Engram stack** verified on **`MiaAI-Lab v1.5.2 + patches 0119–0122`** (NVIDIA GB10 driver `595.112.07`, `EXPERT_TOPP=0.85`, `--reasoning-effort high`) with mandatory Intelligence Gate (`5/5` math, `32K`/`50.5K`/`58.6K`/`119.1K` needles, executable Python, `toolcheck`, `anthropiccheck`, `session_marks_check`):
