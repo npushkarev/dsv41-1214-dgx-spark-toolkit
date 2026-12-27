@@ -349,7 +349,7 @@ index 889aaf04..f8052e57 100644
          const n: usize = @intCast(msg[2]);
          const kn: usize = @intCast(msg[3]);
 -        if (kn > msg.len or n > msg.len or msg.len != 4 + kn + n) return error.BadPlan;
-+        if (kn > msg.len or n > msg.len or msg.len != 4 + kn + n * Spill.words) return error.BadPlan;
++        if (kn > msg.len or n > msg.len / Spill.words or msg.len != 4 + kn + n * Spill.words) return error.BadPlan;
          if (msg[1] > std.math.maxInt(u32)) return error.BadPlan;
          try s.setKeyMsg(msg[4 .. 4 + kn]);
 -        var ids: std.ArrayList(u32) = .empty;
