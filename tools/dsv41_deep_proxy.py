@@ -31,6 +31,7 @@ import http.client
 import http.server
 import json
 import os
+import random
 import re
 import shutil
 import signal
@@ -42,7 +43,7 @@ import time
 import urllib.parse
 from typing import Any
 
-VERSION = "2.2.0"
+VERSION = "3.0.0"
 
 DEEP_LENSES = [
     (
@@ -107,6 +108,8 @@ class Stats:
         self.max_total = 0
         self.responses_tts_total = 0
         self.grammar_fallbacks = 0
+        self.effort_xhigh_total = 0
+        self.effort_max_total = 0
         self.consensus_shortcuts = 0
         self.verifications_run = 0
         self.verifications_passed = 0
@@ -129,6 +132,8 @@ class Stats:
                 "max_total": self.max_total,
                 "responses_tts_total": self.responses_tts_total,
                 "grammar_fallbacks": self.grammar_fallbacks,
+                "effort_xhigh_total": self.effort_xhigh_total,
+                "effort_max_total": self.effort_max_total,
                 "consensus_shortcuts": self.consensus_shortcuts,
                 "verifications_run": self.verifications_run,
                 "verifications_passed": self.verifications_passed,
@@ -642,6 +647,84 @@ def aggregate_usage(usages: list[dict[str, Any] | None]) -> dict[str, int]:
     return {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": tt}
 
 
+
+def extract_request_effort(req: dict[str, Any], is_responses: bool = False) -> str:
+    if is_responses:
+        r = req.get("reasoning")
+        if isinstance(r, dict) and r.get("effort"):
+            return str(r["effort"]).strip().lower()
+    val = req.get("reasoning_effort")
+    return str(val).strip().lower() if val is not None else ""
+
+
+def is_trivial_utility_request(req: dict[str, Any], is_responses: bool = False) -> bool:
+    """Bypass TTS for title generation, background warm passes (max_tokens==0), and tiny probes."""
+    mt = req.get("max_output_tokens") if is_responses else (req["max_tokens"] if req.get("max_tokens") is not None else req.get("max_completion_tokens"))
+    if isinstance(mt, int) and mt <= 128:
+        return True
+    if not is_responses:
+        msgs = req.get("messages") or []
+        if msgs and isinstance(msgs[0], dict) and msgs[0].get("role") == "system":
+            c = msgs[0].get("content")
+            sys_txt = c if isinstance(c, str) else json.dumps(c, ensure_ascii=False)
+            if "concise title" in sys_txt.lower() or "session title" in sys_txt.lower():
+                return True
+    return False
+
+
+def is_intermediate_tool_turn(req: dict[str, Any], is_responses: bool = False) -> bool:
+    """True when the trailing item is a tool output (mid-loop agent step, not a fresh user ask)."""
+    if is_responses:
+        inp = req.get("input")
+        if isinstance(inp, list) and inp:
+            last = inp[-1]
+            if isinstance(last, dict) and last.get("type") == "function_call_output":
+                return True
+        return False
+    msgs = req.get("messages") or []
+    if msgs and isinstance(msgs[-1], dict) and msgs[-1].get("role") == "tool":
+        return True
+    return False
+
+
+def resolve_effort_route(req: dict[str, Any], model: str, upstream_model: str, is_responses: bool = False) -> tuple[str, str]:
+    """Return (route_mode, label):
+    - route_mode in ("passthrough", "deep", "max")
+    - Supports explicit legacy aliases (dsv41-deep / dsv41-max / dsv41-fast) AND
+      effort-aware control on the native model (DeepSeek-V4.1-Flash-1214):
+        Off (none) / Minimal / Low / Medium -> passthrough T=1 (73-109 tok/s)
+        High                                -> passthrough Looped v2 T=3 -> FAST_T1
+        Xhigh                               -> Neon-Mode Deep (N=3 + Docker verify + Looped v2 synthesis;
+                                               mid-loop tool turns use fast high Looped v2 passthrough)
+        Max                                 -> Neon-Mode Max (N=4 + Docker verify + Critic + Looped v2 synthesis;
+                                               mid-loop tool turns use N=2 consensus deep pass)
+    """
+    m = model.split("/", 1)[1] if model.startswith(("spark-deep/", "spark-pool-deepseek/")) else model
+    if m == "dsv41-fast":
+        return "passthrough", "alias:fast"
+    if m == "dsv41-deep":
+        return "deep", "alias:deep"
+    if m == "dsv41-max":
+        return "max", "alias:max"
+
+    if is_trivial_utility_request(req, is_responses=is_responses):
+        return "passthrough", "utility"
+
+    effort = extract_request_effort(req, is_responses=is_responses)
+    has_tools = bool(req.get("tools")) and req.get("tool_choice") != "none"
+    mid_tool = has_tools and is_intermediate_tool_turn(req, is_responses=is_responses)
+
+    if effort == "xhigh":
+        if mid_tool:
+            return "passthrough", "xhigh-tool-step->high"
+        return "deep", "Xhigh · Neon-Mode Deep"
+    if effort == "max":
+        if mid_tool:
+            return "deep", "Max · Tool-Step Check"
+        return "max", "Max · Neon-Mode Max"
+    return "passthrough", f"effort:{effort or 'default'}"
+
+
 class ProxyConfig:
     def __init__(
         self,
@@ -700,14 +783,39 @@ def make_handler(cfg: ProxyConfig):
                 return self.rfile.read(length)
             return b""
 
-        def _passthrough(self, method: str, body: bytes, override_model: str | None = None) -> None:
+        def _passthrough(
+            self,
+            method: str,
+            body: bytes,
+            override_model: str | None = None,
+            override_effort: str | None = None,
+            is_responses: bool = False,
+        ) -> None:
             cfg.stats.inc("passthrough_total")
-            if override_model and body:
+            parsed_data: dict[str, Any] | None = None
+            if method == "POST" and body:
                 try:
                     data = json.loads(body.decode("utf-8"))
                     if isinstance(data, dict):
-                        data["model"] = override_model
-                        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+                        modified = False
+                        if override_model:
+                            data["model"] = override_model
+                            modified = True
+                        if override_effort:
+                            if is_responses:
+                                r = data.get("reasoning") if isinstance(data.get("reasoning"), dict) else {}
+                                r = dict(r)
+                                r["effort"] = override_effort
+                                data["reasoning"] = r
+                            else:
+                                data["reasoning_effort"] = override_effort
+                            modified = True
+                        if not is_responses and data.get("seed") is None:
+                            data["seed"] = random.randint(1, 2147483647)
+                            modified = True
+                        parsed_data = data
+                        if modified:
+                            body = json.dumps(data, ensure_ascii=False).encode("utf-8")
                 except Exception:
                     pass
             conn = make_upstream_conn(cfg.upstream, cfg.timeout_s)
@@ -786,9 +894,10 @@ def make_handler(cfg: ProxyConfig):
                             "responses_api": True,
                         },
                         "modes": {
-                            "dsv41-fast": "passthrough",
-                            "dsv41-deep": f"N={cfg.deep_n} diverse drafts + consensus + sandbox verify + synthesis",
-                            "dsv41-max": f"N={cfg.max_n} diverse drafts + sandbox verify + critic + synthesis",
+                            "none/minimal/low/medium": "passthrough T=1 (73-109 tok/s)",
+                            "high": "passthrough Looped v2 T=3 -> FAST_T1",
+                            "xhigh": f"Neon-Mode Deep (N={cfg.deep_n} + consensus + Docker verify + Looped v2 synthesis)",
+                            "max": f"Neon-Mode Max (N={cfg.max_n} + Docker verify + Critic + Looped v2 synthesis)",
                         },
                         "stats": cfg.stats.snapshot(),
                     },
@@ -798,10 +907,14 @@ def make_handler(cfg: ProxyConfig):
             if self.path == "/v1/models":
                 now = int(time.time())
                 models = [
-                    {"id": cfg.upstream_model, "object": "model", "created": now, "owned_by": "local-spark"},
-                    {"id": "dsv41-fast", "object": "model", "created": now, "owned_by": "dsv41-deep-proxy"},
-                    {"id": "dsv41-deep", "object": "model", "created": now, "owned_by": "dsv41-deep-proxy"},
-                    {"id": "dsv41-max", "object": "model", "created": now, "owned_by": "dsv41-deep-proxy"},
+                    {
+                        "id": cfg.upstream_model,
+                        "object": "model",
+                        "created": now,
+                        "owned_by": "local-spark",
+                        "context_length": 1048576,
+                        "max_model_len": 1048576,
+                    },
                 ]
                 self._send_json(200, {"object": "list", "data": models})
                 return
@@ -822,25 +935,38 @@ def make_handler(cfg: ProxyConfig):
                 self._send_json(400, {"error": {"message": f"invalid JSON: {exc}", "type": "invalid_request_error"}})
                 return
 
-            model = str(req.get("model") or "")
-            if model.startswith("spark-deep/"):
-                model = model.split("/", 1)[1]
-                req["model"] = model
-            if model not in ("dsv41-deep", "dsv41-max"):
-                override = cfg.upstream_model if model == "dsv41-fast" else None
-                self._passthrough("POST", body, override_model=override)
+            orig_model = str(req.get("model") or cfg.upstream_model)
+            is_resp = route == "/v1/responses"
+            route_mode, route_label = resolve_effort_route(req, orig_model, cfg.upstream_model, is_responses=is_resp)
+            if route_mode == "passthrough":
+                override_m = cfg.upstream_model if orig_model.endswith("dsv41-fast") else None
+                override_e = "high" if route_label == "xhigh-tool-step->high" else None
+                self._passthrough("POST", body, override_model=override_m, override_effort=override_e, is_responses=is_resp)
                 return
 
-            if route == "/v1/responses":
-                self._handle_responses_tts(req, mode=model)
+            if route_mode == "max":
+                cfg.stats.inc("effort_max_total")
             else:
-                self._handle_chat_tts(req, mode=model)
+                cfg.stats.inc("effort_xhigh_total")
+            tts_mode = "dsv41-max" if route_mode == "max" else "dsv41-deep"
+            if is_resp:
+                self._handle_responses_tts(req, mode=tts_mode, response_model=orig_model, progress_label=route_label)
+            else:
+                self._handle_chat_tts(req, mode=tts_mode, response_model=orig_model, progress_label=route_label)
 
         # ---------- /v1/chat/completions Test-Time Scaling ----------
 
-        def _handle_chat_tts(self, req: dict[str, Any], mode: str) -> None:
+        def _handle_chat_tts(
+            self,
+            req: dict[str, Any],
+            mode: str,
+            response_model: str | None = None,
+            progress_label: str | None = None,
+        ) -> None:
             t0 = time.monotonic()
             is_max = mode == "dsv41-max"
+            out_model = response_model or mode
+            plabel = progress_label or mode
             cfg.stats.inc("max_total" if is_max else "deep_total")
             stream_out = bool(req.get("stream"))
             auth_header = self.headers.get("Authorization")
@@ -853,8 +979,8 @@ def make_handler(cfg: ProxyConfig):
             do_verify = cfg.verifier.enabled and verify_hdr not in ("0", "false", "off") and not has_tools
 
             n_branches = cfg.max_n if is_max else cfg.deep_n
-            if has_tools and not is_max:
-                n_branches = min(n_branches, 2)
+            if has_tools:
+                n_branches = min(n_branches, 3 if is_max else 2)
             req_max_tokens = req.get("max_tokens") or req.get("max_completion_tokens")
             if isinstance(req_max_tokens, int) and req_max_tokens <= 256 and not is_max:
                 n_branches = min(n_branches, 2)
@@ -892,7 +1018,7 @@ def make_handler(cfg: ProxyConfig):
                             "id": stream_id,
                             "object": "chat.completion.chunk",
                             "created": stream_created,
-                            "model": mode,
+                            "model": out_model,
                             "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
                         }
                         self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
@@ -911,12 +1037,11 @@ def make_handler(cfg: ProxyConfig):
             # Fast T=1 drafts on dsv41-deep (100+ tok/s) while keeping full Looped v2 T=3 for synthesis;
             # on dsv41-max, drafts also get medium/high with bounded thinking_budget so content is never starved.
             if not thinking_disabled:
-                base_branch.setdefault("reasoning_effort", "medium")
-                if not is_max:
-                    base_branch["reasoning_effort"] = "medium"
+                # Always run draft branches at fast T=1 (medium) so Looped v2 T=3 runs on synthesis without 3-4x draft slowdown
+                base_branch["reasoning_effort"] = "medium"
                 b_think_cap = 2560 if is_max else 1536
                 base_branch["thinking_budget"] = min(int(base_branch.get("thinking_budget") or b_think_cap), b_think_cap)
-                base_branch["max_tokens"] = max(int(req_max_tokens or 0) + b_think_cap, cfg.branch_max_tokens, 5120)
+                base_branch["max_tokens"] = min(max(int(req_max_tokens or 0) + b_think_cap, cfg.branch_max_tokens, 5120), 16384)
             else:
                 if not req_max_tokens:
                     base_branch["max_tokens"] = cfg.branch_max_tokens
@@ -942,7 +1067,7 @@ def make_handler(cfg: ProxyConfig):
             try:
                 if cfg.concurrency == 1:
                     for idx, lens in enumerate(lenses):
-                        sse_progress(f"⚡ [{mode}] Ветка {idx + 1}/{len(lenses)} ({lens[0]})...")
+                        sse_progress(f"⚡ [{plabel}] Ветка {idx + 1}/{len(lenses)} ({lens[0]})...")
                         name, status, data, bdt = run_one_branch((idx, lens))
                         if status != 200:
                             if not sse_opened:
@@ -957,10 +1082,10 @@ def make_handler(cfg: ProxyConfig):
                         if not is_max and len(candidates) == 2 and candidates_agree(candidates[0][1], candidates[1][1]):
                             consensus_hit = True
                             cfg.stats.inc("consensus_shortcuts")
-                            sse_progress(f"⚡ [{mode}] Консенсус 2/2 — отдаём проверенный ответ напрямую")
+                            sse_progress(f"⚡ [{plabel}] Консенсус 2/2 — отдаём проверенный ответ напрямую")
                             break
                 else:
-                    sse_progress(f"⚡ [{mode}] Запуск {len(lenses)} веток (concurrency={cfg.concurrency})...")
+                    sse_progress(f"⚡ [{plabel}] Запуск {len(lenses)} веток (concurrency={cfg.concurrency})...")
                     with concurrent.futures.ThreadPoolExecutor(max_workers=cfg.concurrency) as ex:
                         futs = [ex.submit(run_one_branch, (i, l)) for i, l in enumerate(lenses)]
                         for fut in futs:
@@ -980,7 +1105,7 @@ def make_handler(cfg: ProxyConfig):
 
             if consensus_hit and raw_responses:
                 winner = copy.deepcopy(raw_responses[0][1])
-                winner["model"] = mode
+                winner["model"] = out_model
                 winner["usage"] = aggregate_usage(usages)
                 elapsed_ms = int((time.monotonic() - t0) * 1000)
                 if stream_out:
@@ -1008,12 +1133,12 @@ def make_handler(cfg: ProxyConfig):
                 verify_block = format_verification_block(verifications)
                 if verify_block:
                     verify_tag = format_verification_oneline(verifications)
-                    sse_progress(f"🧪 [{mode}] Sandbox verify (Docker --network none): {verify_tag}")
+                    sse_progress(f"🧪 [{plabel}] Sandbox verify (Docker --network none): {verify_tag}")
 
             # Optional dedicated critic stage for dsv41-max
             critic_notes = ""
             if is_max:
-                sse_progress(f"🔍 [{mode}] Adversarial Critic проверяет все {len(candidates)} ветки...")
+                sse_progress(f"🔍 [{plabel}] Adversarial Critic проверяет все {len(candidates)} ветки...")
                 critic_prompt = (
                     "Original conversation (latest user ask included):\n"
                     + json.dumps(messages[-4:], ensure_ascii=False)
@@ -1042,17 +1167,18 @@ def make_handler(cfg: ProxyConfig):
                     usages.append(c_data.get("usage"))
 
             # Stage 2: Synthesis pass
-            sse_progress(f"✨ [{mode}] Финальный синтез проверенного ответа...\n")
+            sse_progress(f"✨ [{plabel}] Финальный синтез проверенного ответа...\n")
             synth_req = copy.deepcopy(req)
             synth_req["model"] = cfg.upstream_model
             synth_req["temperature"] = min(float(req.get("temperature") or 0.25), 0.25)
             synth_req["seed"] = 999
             if not thinking_disabled:
-                synth_req.setdefault("reasoning_effort", "high")
+                # Synthesis ALWAYS gets full 0xMagnus Looped v2 T=3 (reasoning_effort="high")
+                synth_req["reasoning_effort"] = "high"
                 s_think_cap = 2560 if is_max else 1536
                 synth_req["thinking_budget"] = min(int(synth_req.get("thinking_budget") or s_think_cap), s_think_cap)
                 if isinstance(req_max_tokens, int):
-                    synth_req["max_tokens"] = max(req_max_tokens + s_think_cap, 5120)
+                    synth_req["max_tokens"] = min(max(req_max_tokens + s_think_cap, 5120), 65536)
 
             synth_sys = TOOL_SYNTHESIS_SYSTEM if has_tools else SYNTHESIS_SYSTEM
             synth_msgs = copy.deepcopy(messages)
@@ -1089,7 +1215,7 @@ def make_handler(cfg: ProxyConfig):
             if stream_out:
                 synth_req["stream"] = True
                 self._stream_upstream_sse(
-                    "/v1/chat/completions", synth_req, mode, auth_header, sse_already_open=sse_opened
+                    "/v1/chat/completions", synth_req, out_model, auth_header, sse_already_open=sse_opened
                 )
             else:
                 synth_req["stream"] = False
@@ -1098,7 +1224,7 @@ def make_handler(cfg: ProxyConfig):
                     self._send_json(s_status, s_data)
                     return
                 usages.append(s_data.get("usage"))
-                s_data["model"] = mode
+                s_data["model"] = out_model
                 s_data["usage"] = aggregate_usage(usages)
                 elapsed_ms = int((time.monotonic() - t0) * 1000)
                 self._send_json(
@@ -1115,9 +1241,16 @@ def make_handler(cfg: ProxyConfig):
 
         # ---------- /v1/responses Test-Time Scaling (Codex) ----------
 
-        def _handle_responses_tts(self, req: dict[str, Any], mode: str) -> None:
+        def _handle_responses_tts(
+            self,
+            req: dict[str, Any],
+            mode: str,
+            response_model: str | None = None,
+            progress_label: str | None = None,
+        ) -> None:
             t0 = time.monotonic()
             is_max = mode == "dsv41-max"
+            out_model = response_model or mode
             cfg.stats.inc("max_total" if is_max else "deep_total")
             cfg.stats.inc("responses_tts_total")
             stream_out = bool(req.get("stream"))
@@ -1129,8 +1262,8 @@ def make_handler(cfg: ProxyConfig):
             do_verify = cfg.verifier.enabled and verify_hdr not in ("0", "false", "off") and not has_tools
 
             n_branches = cfg.max_n if is_max else cfg.deep_n
-            if has_tools and not is_max:
-                n_branches = min(n_branches, 2)
+            if has_tools:
+                n_branches = min(n_branches, 3 if is_max else 2)
 
             sse_opened = False
 
@@ -1155,10 +1288,9 @@ def make_handler(cfg: ProxyConfig):
             base_branch = copy.deepcopy(req)
             base_branch["model"] = cfg.upstream_model
             base_branch["stream"] = False
-            if not is_max:
-                base_branch["reasoning"] = {"effort": "medium"}
+            base_branch["reasoning"] = {"effort": "medium"}
             max_out = base_branch.get("max_output_tokens")
-            base_branch["max_output_tokens"] = max(int(max_out or 0) + 1536, cfg.branch_max_tokens, 5120)
+            base_branch["max_output_tokens"] = min(max(int(max_out or 0) + 1536, cfg.branch_max_tokens, 5120), 16384)
 
             lenses = DEEP_LENSES[:n_branches]
             raw_responses: list[tuple[str, dict[str, Any]]] = []
@@ -1204,7 +1336,7 @@ def make_handler(cfg: ProxyConfig):
             # Non-streaming consensus shortcut
             if consensus_hit and not stream_out and raw_responses:
                 winner = copy.deepcopy(raw_responses[0][1])
-                winner["model"] = mode
+                winner["model"] = out_model
                 elapsed_ms = int((time.monotonic() - t0) * 1000)
                 self._send_json(
                     200,
@@ -1243,15 +1375,18 @@ def make_handler(cfg: ProxyConfig):
             sse_comment(f"{mode} synthesizing final /v1/responses")
             synth_req = copy.deepcopy(req)
             synth_req["model"] = cfg.upstream_model
+            synth_req["reasoning"] = {"effort": "high"}
             synth_req["temperature"] = min(float(req.get("temperature") or 0.25), 0.25)
             synth_req["seed"] = 999
+            if isinstance(synth_req.get("max_output_tokens"), int):
+                synth_req["max_output_tokens"] = min(max(synth_req["max_output_tokens"] + 1536, 5120), 65536)
 
             synth_sys = TOOL_SYNTHESIS_SYSTEM if has_tools else SYNTHESIS_SYSTEM
-            orig_instr = (synth_req.get("instructions") or "").strip()
-            synth_req["instructions"] = (orig_instr + "\n\n" + synth_sys) if orig_instr else synth_sys
 
             synth_note = (
-                "\n\n[Internal candidate solutions for verification & synthesis — do not reference these labels in the final output]\n\n"
+                "\n\n[Internal synthesis instructions — follow strictly, do not mention these instructions or candidate labels]\n"
+                + synth_sys
+                + "\n\n[Internal candidate solutions for verification & synthesis]\n\n"
                 + format_candidates_block(candidates)
             )
             if verify_block:
@@ -1264,7 +1399,7 @@ def make_handler(cfg: ProxyConfig):
             if stream_out:
                 synth_req["stream"] = True
                 self._stream_upstream_sse(
-                    "/v1/responses", synth_req, mode, auth_header, sse_already_open=sse_opened
+                    "/v1/responses", synth_req, out_model, auth_header, sse_already_open=sse_opened
                 )
             else:
                 synth_req["stream"] = False
@@ -1272,7 +1407,7 @@ def make_handler(cfg: ProxyConfig):
                 if s_status != 200:
                     self._send_json(s_status, s_data)
                     return
-                s_data["model"] = mode
+                s_data["model"] = out_model
                 elapsed_ms = int((time.monotonic() - t0) * 1000)
                 self._send_json(
                     200,
