@@ -19,8 +19,10 @@
 #     on tool_choice="auto" (native DSML parser + 0160/0166 recovery + TOOL_NAME_ALIAS=1 remain active;
 #     strict grammar still enforces tool_choice="required" / named tools and TOOL_NONE_GRAMMAR=1).
 #
-# Live verified on 2x DGX Spark (ablit-high-iq, 1M ctx, VISION=1, PARALLEL=2):
-#   - Boot load time         : 43.5 s (warm prepared + cached T=1/2/3 calib)
+# Live verified on 2x DGX Spark (ablit-high-iq, 1M ctx, VISION=1, PARALLEL=2, full 4K prefill):
+#   - Boot load time         : 41.6 s (43 s cluster ready, warm prepared + cached T=1/2/3 calib)
+#   - Full 4K prefill (PF_4K): prefill rows 4096 active with 0 warnings (3,411 tok/s cold on 11.2K prompt;
+#                              worst serving headroom 5.26 GiB -> 2.90 GiB > 2.0 GiB hard floor for 2.36 GiB 4K ws)
 #   - Gate 0B (LOOP_ZERO=1)  : 0-ULP bit-exact match vs T=1 (686/686 consecutive tokens)
 #   - Stress gate            : 4/4 PASS (C=2 mixed-effort low+high, 3-turn SWA mirror, DSML tools,
 #                              uncensored kernel SLUB UAF refusal-parity)
@@ -28,7 +30,7 @@
 #                              T=1 (medium): 73.2 tok/s | Looped v2 (high): 47.4-48.8 tok/s <think>
 #                              -> 99.2-109.2 tok/s FAST_T1 answer (peak 174.05 tok/s), 10-58% fewer
 #                              thinking tokens on hard math/DP problems
-#   - MemAvailable (warmed)  : 3.6-5.7 GiB head / 3.9-5.4 GiB worker (0 errors/OOMs)
+#   - MemAvailable (warmed)  : 7.0 GiB head / 6.6 GiB worker (0 errors/OOMs, 0 4K->2K fallbacks)
 
 WORKER=user@10.0.0.2
 FABRIC_PEER=10.0.0.2
@@ -73,7 +75,7 @@ ENGRAM_X8=1
 
 # --- Sessions + mid-prompt rewind ---
 SESSION_SLOTS=1
-SESSION_RAM_MIB=768
+SESSION_RAM_MIB=512
 SESSION_MARKS=1
 SESSION_REWIND=1
 SESSION_ASYNC=1
@@ -121,11 +123,11 @@ PREFETCH_LATE=1
 PREPARED_READERS=4
 ADMIT_READERS=16
 
-# --- Balanced memory / graph / Engram cache ---
-POOL_TOKENS=2097152
-ENGRAM_CACHE=1468000
-GRAPHS_MAX=48
-PROGRAMS_MAX=128
+# --- Balanced memory / graph / Engram cache (tuned for full 4K prefill headroom with DSpine2 + Looped v2) ---
+POOL_TOKENS=1310720
+ENGRAM_CACHE=786432
+GRAPHS_MAX=32
+PROGRAMS_MAX=96
 
 # --- 0xMagnus Looped v2 Recurrent-Depth Adaptive Compute (Patch 0170; unset LOOP_DIR for stock T=1) ---
 LOOP_DIR=/path/to/hf-cache/Looped-DeepSeek-V4.1-Flash-1214
