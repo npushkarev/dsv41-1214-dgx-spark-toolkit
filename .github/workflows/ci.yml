@@ -31,7 +31,7 @@ jobs:
 
       - name: Python syntax & JSON validation
         run: |
-          python3 -m py_compile abliteration/*.py high-iq/*.py benchmarks/*.py tests/*.py
+          python3 -m py_compile tools/dsv41_deep_proxy.py abliteration/*.py high-iq/*.py benchmarks/*.py tests/*.py
           python3 -c 'import json; d=json.load(open("abliteration/EXL3_DROWZEYS_META.json")); assert d["n_tensors"] == 104 and len(d["stats"]) == 26'
           python3 -c 'import json; d=json.load(open("high-iq/EXL3_HIGH_IQ_META.json")); assert d["n_matrices"] == 621 and d["n_tensors"] == 2484 and d["ablit_l10_35_wo_b_untouched"] is True'
 
