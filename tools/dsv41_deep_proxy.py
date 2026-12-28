@@ -43,7 +43,7 @@ import time
 import urllib.parse
 from typing import Any
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 
 DEEP_LENSES = [
     (
@@ -892,6 +892,7 @@ def make_handler(cfg: ProxyConfig):
                             "stream_progress": cfg.stream_progress,
                             "sandbox_verify": cfg.verifier.enabled,
                             "responses_api": True,
+                            "concurrency": cfg.concurrency,
                         },
                         "modes": {
                             "none/minimal/low/medium": "passthrough T=1 (73-109 tok/s)",
@@ -986,6 +987,7 @@ def make_handler(cfg: ProxyConfig):
                 n_branches = min(n_branches, 2)
 
             sse_opened = False
+            sse_lock = threading.Lock()
             stream_id = f"chatcmpl-{mode}-{int(time.time() * 1000)}"
             stream_created = int(time.time())
             sent_role = False
@@ -1006,25 +1008,26 @@ def make_handler(cfg: ProxyConfig):
                 nonlocal sent_role
                 if not stream_out:
                     return
-                open_sse()
-                try:
-                    self.wfile.write(f": {msg}\n\n".encode("utf-8"))
-                    if emit_progress:
-                        delta: dict[str, Any] = {"reasoning_content": msg + "\n"}
-                        if not sent_role:
-                            delta["role"] = "assistant"
-                            sent_role = True
-                        chunk = {
-                            "id": stream_id,
-                            "object": "chat.completion.chunk",
-                            "created": stream_created,
-                            "model": out_model,
-                            "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
-                        }
-                        self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
-                    self.wfile.flush()
-                except Exception:
-                    pass
+                with sse_lock:
+                    open_sse()
+                    try:
+                        self.wfile.write(f": {msg}\n\n".encode("utf-8"))
+                        if emit_progress:
+                            delta: dict[str, Any] = {"reasoning_content": msg + "\n"}
+                            if not sent_role:
+                                delta["role"] = "assistant"
+                                sent_role = True
+                            chunk = {
+                                "id": stream_id,
+                                "object": "chat.completion.chunk",
+                                "created": stream_created,
+                                "model": out_model,
+                                "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
+                            }
+                            self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                    except Exception:
+                        pass
 
             thinking_disabled = (
                 isinstance(req.get("chat_template_kwargs"), dict)
@@ -1054,21 +1057,22 @@ def make_handler(cfg: ProxyConfig):
             usages: list[dict[str, Any] | None] = []
             consensus_hit = False
 
-            def run_one_branch(idx_lens: tuple[int, tuple[str, float, int, str]]) -> tuple[str, int, dict[str, Any], float]:
-                _, (name, temp, seed, instr) = idx_lens
+            def run_one_branch(idx_lens: tuple[int, tuple[str, float, int, str]]) -> tuple[int, str, int, dict[str, Any], float]:
+                idx, (name, temp, seed, instr) = idx_lens
                 bt0 = time.monotonic()
                 p = copy.deepcopy(base_branch)
                 p["messages"] = inject_lens(messages, instr)
                 p["temperature"] = temp
                 p["seed"] = seed
                 status, data = post_json(cfg.upstream, "/v1/chat/completions", p, cfg.timeout_s, auth_header, stats=cfg.stats)
-                return name, status, data, time.monotonic() - bt0
+                return idx, name, status, data, time.monotonic() - bt0
 
             try:
-                if cfg.concurrency == 1:
+                wave_size = max(1, cfg.concurrency)
+                if wave_size == 1:
                     for idx, lens in enumerate(lenses):
                         sse_progress(f"⚡ [{plabel}] Ветка {idx + 1}/{len(lenses)} ({lens[0]})...")
-                        name, status, data, bdt = run_one_branch((idx, lens))
+                        _, name, status, data, bdt = run_one_branch((idx, lens))
                         if status != 200:
                             if not sse_opened:
                                 self._send_json(status, data)
@@ -1085,18 +1089,36 @@ def make_handler(cfg: ProxyConfig):
                             sse_progress(f"⚡ [{plabel}] Консенсус 2/2 — отдаём проверенный ответ напрямую")
                             break
                 else:
-                    sse_progress(f"⚡ [{plabel}] Запуск {len(lenses)} веток (concurrency={cfg.concurrency})...")
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=cfg.concurrency) as ex:
-                        futs = [ex.submit(run_one_branch, (i, l)) for i, l in enumerate(lenses)]
-                        for fut in futs:
-                            name, status, data, _ = fut.result()
-                            if status != 200:
-                                if not sse_opened:
-                                    self._send_json(status, data)
-                                return
-                            raw_responses.append((name, data))
-                            candidates.append((name, extract_candidate_summary(data)))
-                            usages.append(data.get("usage"))
+                    # Wave-parallel execution (e.g. C=2 on 2-slot TensorFold): preserves early 2/2 consensus and live progress
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=wave_size) as ex:
+                        for w_start in range(0, len(lenses), wave_size):
+                            wave = [(w_start + j, lenses[w_start + j]) for j in range(min(wave_size, len(lenses) - w_start))]
+                            if len(wave) > 1:
+                                names = ", ".join(l[0] for _, l in wave)
+                                sse_progress(f"⚡ [{plabel}] Параллельно ветки {wave[0][0] + 1}–{wave[-1][0] + 1}/{len(lenses)} (C={len(wave)}: {names})...")
+                            else:
+                                sse_progress(f"⚡ [{plabel}] Ветка {wave[0][0] + 1}/{len(lenses)} ({wave[0][1][0]})...")
+                            futs = [ex.submit(run_one_branch, item) for item in wave]
+                            wave_results: list[tuple[int, str, int, dict[str, Any], float]] = []
+                            for fut in concurrent.futures.as_completed(futs):
+                                r_idx, name, status, data, bdt = fut.result()
+                                if status != 200:
+                                    if not sse_opened:
+                                        self._send_json(status, data)
+                                    return
+                                ctoks = (data.get("usage") or {}).get("completion_tokens") or 0
+                                sse_progress(f"  ✓ Ветка {r_idx + 1}/{len(lenses)} ({name}) готова ({bdt:.1f}s, {ctoks} tok)")
+                                wave_results.append((r_idx, name, status, data, bdt))
+                            wave_results.sort(key=lambda x: x[0])
+                            for _, name, _, data, _ in wave_results:
+                                raw_responses.append((name, data))
+                                candidates.append((name, extract_candidate_summary(data)))
+                                usages.append(data.get("usage"))
+                            if not is_max and len(candidates) == 2 and candidates_agree(candidates[0][1], candidates[1][1]):
+                                consensus_hit = True
+                                cfg.stats.inc("consensus_shortcuts")
+                                sse_progress(f"⚡ [{plabel}] Консенсус 2/2 — отдаём проверенный ответ напрямую")
+                                break
             except Exception as exc:
                 cfg.stats.inc("errors_total")
                 if not sse_opened:
@@ -1298,26 +1320,36 @@ def make_handler(cfg: ProxyConfig):
             usages: list[dict[str, Any] | None] = []
             consensus_hit = False
 
+            def run_one_resp_branch(idx_lens: tuple[int, tuple[str, float, int, str]]) -> tuple[int, str, int, dict[str, Any]]:
+                idx, (name, temp, seed, instr) = idx_lens
+                p = copy.deepcopy(base_branch)
+                p["input"] = inject_responses_note(orig_input, f"\n\n[Internal reasoning angle: {instr}]")
+                p["temperature"] = temp
+                p["seed"] = seed
+                status, data = post_json(cfg.upstream, "/v1/responses", p, cfg.timeout_s, auth_header, stats=cfg.stats)
+                return idx, name, status, data
+
             try:
-                for idx, (name, temp, seed, instr) in enumerate(lenses):
-                    sse_comment(f"{mode} responses branch {idx + 1}/{len(lenses)} ({name})")
-                    p = copy.deepcopy(base_branch)
-                    p["input"] = inject_responses_note(orig_input, f"\n\n[Internal reasoning angle: {instr}]")
-                    p["temperature"] = temp
-                    p["seed"] = seed
-                    status, data = post_json(cfg.upstream, "/v1/responses", p, cfg.timeout_s, auth_header, stats=cfg.stats)
-                    if status != 200:
-                        if not sse_opened:
-                            self._send_json(status, data)
-                        return
-                    raw_responses.append((name, data))
-                    cand = extract_responses_summary(data)
-                    candidates.append((name, cand))
-                    usages.append(data.get("usage"))
-                    if not is_max and len(candidates) == 2 and candidates_agree(candidates[0][1], candidates[1][1]):
-                        consensus_hit = True
-                        cfg.stats.inc("consensus_shortcuts")
-                        break
+                wave_size = max(1, cfg.concurrency)
+                with concurrent.futures.ThreadPoolExecutor(max_workers=wave_size) as ex:
+                    for w_start in range(0, len(lenses), wave_size):
+                        wave = [(w_start + j, lenses[w_start + j]) for j in range(min(wave_size, len(lenses) - w_start))]
+                        sse_comment(f"{mode} responses wave {wave[0][0] + 1}-{wave[-1][0] + 1}/{len(lenses)} (C={len(wave)})")
+                        futs = [ex.submit(run_one_resp_branch, item) for item in wave]
+                        wave_res = [f.result() for f in futs]
+                        wave_res.sort(key=lambda x: x[0])
+                        for _, name, status, data in wave_res:
+                            if status != 200:
+                                if not sse_opened:
+                                    self._send_json(status, data)
+                                return
+                            raw_responses.append((name, data))
+                            candidates.append((name, extract_responses_summary(data)))
+                            usages.append(data.get("usage"))
+                        if not is_max and len(candidates) == 2 and candidates_agree(candidates[0][1], candidates[1][1]):
+                            consensus_hit = True
+                            cfg.stats.inc("consensus_shortcuts")
+                            break
             except Exception as exc:
                 cfg.stats.inc("errors_total")
                 if not sse_opened:
