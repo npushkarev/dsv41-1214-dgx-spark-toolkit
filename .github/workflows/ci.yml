@@ -27,6 +27,7 @@ jobs:
           bash -n systemd/supervise.sh
           bash -n configs/local.sh.c1-lossless-example
           bash -n configs/local.sh.v161-full-iq-example
+          bash -n configs/local.sh.dspine2-loop-v2-example
 
       - name: Python syntax & JSON validation
         run: |

@@ -1,0 +1,140 @@
+# 2x NVIDIA DGX Spark (GB10, dual-rail 200GbE ConnectX-7 RoCEv2)
+# Production Full-IQ + DSpine2-b8 v3 + 0xMagnus Looped v2 Profile (Patches 0001-0170)
+# for DeepSeek-V4.1-Flash-1214 (EXL3 v3 2.9bpw mul1 + High-IQ K6/K8 + drowzeys ablit overlay)
+#
+# Stack highlights:
+#   - Patch 0169 (DSpine2-b8 v3): parallel 3-pillar drafter (tencent/DeepSeek-V4.1-Flash-1214-DSpine2-b8)
+#     with MXFP4 tail, CUDA graph capture, dev_overlap, W=5 / DEPTH=cost (~6.8-7.1 ms draft pass,
+#     unbiased target distribution with DS_EXPERT_TOPP=0.85 MODE=1).
+#   - Patch 0170 (0xMagnus Looped v2): recurrent-depth adaptive compute (L24..35 core, L36..39 coda,
+#     r=24 7-site LoopLoRA + 14-tensor horizon_cond + branchless L35 halt_head tau=0.50 +
+#     LoopCD-Hidden omega=0.30 + unified SWA KV mirroring + per-depth T=1/T=2/T=3 draft calibration).
+#   - Phase-gated FAST_T1 (LOOP_MODE=effort_think, LOOP_HIGH=3):
+#       * thinking=off / low / medium -> stock T=1 (~73 tok/s, zero speed tax)
+#       * high / xhigh / max          -> T=3 + horizon_cond + halt_head(0.50) + LoopCD(0.30)
+#                                        inside <think> (~48-55 tok/s), instant gearshift to stock
+#                                        T=1 after </think> (~99-109 tok/s, peak 174 tok/s on code).
+#     (Set LOOP_HIGH=2 for tiered high=T2 / xhigh,max=T3; unset LOOP_DIR to revert to stock T=1.)
+#   - Large MCP / agentic tool catalogs: TOOL_GRAMMAR=0 avoids TensorFold's 512 KiB xgrammar cap
+#     on tool_choice="auto" (native DSML parser + 0160/0166 recovery + TOOL_NAME_ALIAS=1 remain active;
+#     strict grammar still enforces tool_choice="required" / named tools and TOOL_NONE_GRAMMAR=1).
+#
+# Live verified on 2x DGX Spark (ablit-high-iq, 1M ctx, VISION=1, PARALLEL=2):
+#   - Boot load time         : 43.5 s (warm prepared + cached T=1/2/3 calib)
+#   - Gate 0B (LOOP_ZERO=1)  : 0-ULP bit-exact match vs T=1 (686/686 consecutive tokens)
+#   - Stress gate            : 4/4 PASS (C=2 mixed-effort low+high, 3-turn SWA mirror, DSML tools,
+#                              uncensored kernel SLUB UAF refusal-parity)
+#   - 18-problem Hard Suite  : 18/18 PASS (10 standard + 8 Olympiad/Crypto/Digit-DP);
+#                              T=1 (medium): 73.2 tok/s | Looped v2 (high): 47.4-48.8 tok/s <think>
+#                              -> 99.2-109.2 tok/s FAST_T1 answer (peak 174.05 tok/s), 10-58% fewer
+#                              thinking tokens on hard math/DP problems
+#   - MemAvailable (warmed)  : 3.6-5.7 GiB head / 3.9-5.4 GiB worker (0 errors/OOMs)
+
+WORKER=user@10.0.0.2
+FABRIC_PEER=10.0.0.2
+HF_CACHE=/path/to/hf-cache
+export HF_HUB_OFFLINE=1
+
+MODEL_DIR=/path/to/hf-cache/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw-ablit-high-iq
+WORKER_MODEL_DIR=/path/to/worker/hf-cache/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw-ablit-high-iq
+SERVED_NAME=DeepSeek-V4.1-Flash-1214
+
+HOST=127.0.0.1
+PORT=8888
+CONTEXT=1048576
+PARALLEL=2
+MAX_TOKENS=65536
+THINKING=1
+REASONING_EFFORT=high
+
+VISION=1
+VISION_MAX_IMAGES=50
+VISION_MAX_ROWS=40000
+VISION_MALLOC_TUNING=1
+VISION_IDLE_UNLOAD_S=60
+
+FLOOR_GIB=3.0
+FLOOR_HARD_GIB=2.0
+SERVE_DIP_GIB=2.0
+MEMGUARD_GIB=2.0
+MIN_AVAIL_GIB=108
+
+# --- Full-IQ routing + lossless drafter pruning ---
+EXPERT_TOPP=
+DS_EXPERT_TOPP=0.85
+DS_EXPERT_TOPP_MODE=1
+TOOL_NAME_ALIAS=1
+TOOL_GRAMMAR=0
+TOOL_NONE_GRAMMAR=1
+
+# --- Exact 8-bit Engram ---
+ENGRAM_WKV_FP8=0
+ENGRAM_X8=1
+
+# --- Sessions + mid-prompt rewind ---
+SESSION_SLOTS=1
+SESSION_RAM_MIB=768
+SESSION_MARKS=1
+SESSION_REWIND=1
+SESSION_ASYNC=1
+SESSION_DISK_KEEP=4
+SESSION_DISK_FLOOR_GIB=8
+PREFILL_OWE_ALONE=0
+LOOP_GUARD=1
+
+# --- DSpine2-b8 v3 parallel drafter (Patch 0169; unset DSPINE2_DIR to revert to DSpark W=5) ---
+DSPINE2_DIR=/path/to/hf-cache/DeepSeek-V4.1-Flash-1214-DSpine2-b8
+WORKER_DSPINE2_DIR=/path/to/worker/hf-cache/DeepSeek-V4.1-Flash-1214-DSpine2-b8
+DEPTH=cost
+DRAFT_DEPTH=5
+DSPARK_WIDTH=5
+DSPARK_FORCE_W=5
+EMC=0
+MHC_PROJ_MIN_ROWS=2
+DSPARK_NARROW=0
+ROCE_CPU=18
+ROCE_BLOCKS=8
+COEF_LATE=1
+LIN2_CLUSTER=1
+LOOKUP_MIN=3
+L2PF_O_NO_IX=1
+DENSE_PDL=1
+X3LD_EPI_PD_GU=2
+X3LD_EPI_GU_WIDE=1
+X3LD_EPI_GU_FILL=4
+
+# --- High-throughput 4K prefill ---
+PF_4K=1
+PF_WS_SHARE=1
+GM_GU2=1
+PREFILL_PIECES=0
+PF_MOE_FP8=1
+PF_MOE_BF16_Y=1
+PF_ROUTER_TC=0
+ROUTER_EXACT=1
+PF_WS_KEEP=1
+PF_WS_FLOOR_GIB=2.0
+STREAM_SEARCH=1
+PREFETCH_LATE=1
+
+# --- Fast multi-reader startup ---
+PREPARED_READERS=4
+ADMIT_READERS=16
+
+# --- Balanced memory / graph / Engram cache ---
+POOL_TOKENS=2097152
+ENGRAM_CACHE=1468000
+GRAPHS_MAX=48
+PROGRAMS_MAX=128
+
+# --- 0xMagnus Looped v2 Recurrent-Depth Adaptive Compute (Patch 0170; unset LOOP_DIR for stock T=1) ---
+LOOP_DIR=/path/to/hf-cache/Looped-DeepSeek-V4.1-Flash-1214
+WORKER_LOOP_DIR=/path/to/worker/hf-cache/Looped-DeepSeek-V4.1-Flash-1214
+LOOP_PASSES=3
+LOOP_MODE=effort_think
+LOOP_HIGH=3
+LOOP_ZERO=0
+LOOP_CD_OMEGA=0.30
+LOOP_CD_T2_OMEGA=0.0
+LOOP_CD_REF=prev
+LOOP_HALT_TAU=0.50
