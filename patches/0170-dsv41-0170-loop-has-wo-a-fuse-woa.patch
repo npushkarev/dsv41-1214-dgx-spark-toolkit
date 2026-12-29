@@ -1,0 +1,135 @@
+diff --git a/zig/src/families/deepseek_v41/block.zig b/zig/src/families/deepseek_v41/block.zig
+index 7f1bf580..18e36d65 100644
+--- a/zig/src/families/deepseek_v41/block.zig
++++ b/zig/src/families/deepseek_v41/block.zig
+@@ -161,6 +161,8 @@ pub const Options = struct {
+     loop_cd_ref_first: bool = false,
+     /// L35 adaptive halting threshold tau in [0.0, 1.0] (0.0 = off, e.g. 0.50 for 0xMagnus v2)
+     loop_halt_tau: f32 = 0.0,
++    /// true when core or coda LoRA targets include wo_a (false on 7-site wo_a-free adapters, keeping attn->wo_a.xh fused)
++    loop_has_wo_a: bool = true,
+ 
+     pub fn effectiveLoopCdOmega(o: Options) f32 {
+         if (o.loop_depth <= 1) return 0.0;
+diff --git a/zig/src/families/deepseek_v41/block_attn.zig b/zig/src/families/deepseek_v41/block_attn.zig
+index 9f221020..3bced3c4 100644
+--- a/zig/src/families/deepseek_v41/block_attn.zig
++++ b/zig/src/families/deepseek_v41/block_attn.zig
+@@ -381,7 +381,7 @@ pub fn attention(e: *Emitter, L: u32) !void {
+     const gk: i64 = @divExact(H * hd, @as(i64, @intCast(g)));
+     const wob_w = try e.fmt("L{d}.attn.wo_b", .{L});
+     const wob_k: i64 = @as(i64, @intCast(g)) * e.cfg.o_lora;
+-    var woa_all_exl3 = !e.loop_lora and e.o.r1 and e.o.format != .release_fp8 and !e.w.plain(wob_w) and block.Emitter.attnFuseWoaEnabled() and g <= 8 and @rem(H, @as(i64, @intCast(g))) == 0;
++    var woa_all_exl3 = !(e.loop_lora and e.o.loop_has_wo_a) and e.o.r1 and e.o.format != .release_fp8 and !e.w.plain(wob_w) and block.Emitter.attnFuseWoaEnabled() and g <= 8 and @rem(H, @as(i64, @intCast(g))) == 0;
+     if (woa_all_exl3) {
+         for (0..g) |i| {
+             const wn = try e.fmt("L{d}.attn.wo_a.{d}", .{ L, i });
+@@ -412,6 +412,8 @@ pub fn attention(e: *Emitter, L: u32) !void {
+         }
+         last.args = more;
+     } else if (e.o.r1_sig) try e.appendLast(&.{ .{ .i = 0 }, .{ .i = 0 } });
++    // Note: 0033 (wo_a -> L.wo_b.xh epilogue rotation) stays gated on !e.loop_lora because 7-site
++    // adapters (wo_a=false) still carry wo_b LoRA, which requires unrotated BF16 L.oa.
+     if (!e.loop_lora and e.o.format != .release_fp8 and !e.w.plain(wob_w)) {
+         const wob_xh = try e.buf("L.wo_b.xh", .{}, .f16, &.{ n, wob_k });
+         var po: [8]Proj = undefined;
+@@ -441,8 +443,12 @@ pub fn attention(e: *Emitter, L: u32) !void {
+             .k = @intCast(gk),
+             .n = e.cfg.o_lora,
+         };
+-        try e.fused("o", po[0..g]);
+-        if (e.loop_lora) {
++        if (o_xh) |xh| {
++            try e.fusedPreRotated("o", po[0..g], xh);
++        } else {
++            try e.fused("o", po[0..g]);
++        }
++        if (e.loop_lora and e.o.loop_has_wo_a) {
+             for (0..g) |i| {
+                 const oay = try e.view(oa.t.role, .bf16, &.{ n, e.cfg.o_lora }, &.{ wob_k, 1 }, @as(i64, @intCast(i)) * e.cfg.o_lora * 2);
+                 try e.loopLora(po[i].x, oay, L, .wo_a, @intCast(i));
+diff --git a/zig/src/families/deepseek_v41/block_prefill_attn.zig b/zig/src/families/deepseek_v41/block_prefill_attn.zig
+index aa271b06..8f1bf7c1 100644
+--- a/zig/src/families/deepseek_v41/block_prefill_attn.zig
++++ b/zig/src/families/deepseek_v41/block_prefill_attn.zig
+@@ -264,7 +264,7 @@ pub fn attention(s: *Seg, L: u32) !void {
+             zg.offset = g * ol * 2;
+             const ox = try e.view(o.t.role, .bf16, &.{ n, gk }, &.{ gk, 1 }, g * n * gk * 2);
+             try s.matmul(try e.fmt("L{d}.attn.wo_a.{d}", .{ L, g }), .lanes, ox, gk, ol, zg);
+-            if (e.loop_lora) {
++            if (e.loop_lora and e.o.loop_has_wo_a) {
+                 const zy = try e.view(z.role, .bf16, &.{ n, ol }, &.{ z.stride, 1 }, zg.offset);
+                 try e.loopLora(ox, zy, L, .wo_a, @intCast(g));
+             }
+@@ -291,7 +291,7 @@ pub fn attention(s: *Seg, L: u32) !void {
+             zg.offset = g * ol * 2 + r[0] * groups * ol * 2;
+             const ox = try e.view(o.t.role, .bf16, &.{ m, gk }, &.{ gk, 1 }, (g * n + r[0]) * gk * 2);
+             try s.matmul(try e.fmt("L{d}.attn.wo_a.{d}", .{ L, g }), .lanes, ox, gk, ol, zg);
+-            if (e.loop_lora) {
++            if (e.loop_lora and e.o.loop_has_wo_a) {
+                 const zy = try e.view(z.role, .bf16, &.{ m, ol }, &.{ z.stride, 1 }, zg.offset);
+                 try e.loopLoraRows(ox, zy, L, .wo_a, @intCast(g), r[0]);
+             }
+diff --git a/zig/src/families/deepseek_v41/cuda_model.zig b/zig/src/families/deepseek_v41/cuda_model.zig
+index 89cfcade..371b41e7 100644
+--- a/zig/src/families/deepseek_v41/cuda_model.zig
++++ b/zig/src/families/deepseek_v41/cuda_model.zig
+@@ -410,6 +410,7 @@ pub const Model = struct {
+             m.f.opts.loop_cd_t2_omega = loop_env.cd_t2_omega;
+             m.f.opts.loop_cd_ref_first = loop_env.cd_ref_first;
+             m.f.opts.loop_halt_tau = loop_env.halt_tau;
++            m.f.opts.loop_has_wo_a = rt.has_wo_a;
+         }
+         const boot_tier: u8 = if (m.f.base_loop_depth >= 3) 3 else m.f.base_loop_depth;
+         m.f.active_topp_slot = m.f.canonicalToppSlot(boot_tier);
+diff --git a/zig/src/families/deepseek_v41/loop_runtime.zig b/zig/src/families/deepseek_v41/loop_runtime.zig
+index d85ebe7a..cbf8af28 100644
+--- a/zig/src/families/deepseek_v41/loop_runtime.zig
++++ b/zig/src/families/deepseek_v41/loop_runtime.zig
+@@ -156,6 +156,7 @@ pub const Runtime = struct {
+     lora_scale: f32 = 2.0,
+     horizon_cond: bool = false,
+     has_halt_head: bool = false,
++    has_wo_a: bool = false,
+     hidden: u32 = 0,
+     hc_mult: u32 = 0,
+     /// Pre-folded entry gates for total_depth=3 (p=1 with r=1, p=2 with r=0) and total_depth=2 (p=1 with r=0).
+@@ -273,6 +274,7 @@ pub const Runtime = struct {
+             .lora_scale = adp.lora_scale,
+             .horizon_cond = adp.horizon_cond,
+             .has_halt_head = hh_opt != null,
++            .has_wo_a = adp.core_has_wo_a or adp.coda_has_wo_a,
+             .hidden = model_cfg.hidden,
+             .hc_mult = model_cfg.hc_mult,
+             .blas = blas,
+diff --git a/zig/src/families/deepseek_v41/serve_engine.zig b/zig/src/families/deepseek_v41/serve_engine.zig
+index 2884f4ae..967a8b63 100644
+--- a/zig/src/families/deepseek_v41/serve_engine.zig
++++ b/zig/src/families/deepseek_v41/serve_engine.zig
+@@ -272,14 +272,14 @@ pub const Served = struct {
+         const eff_topp = f.tier_expert_topp[tier_idx];
+         var o_copy = f.opts;
+         o_copy.loop_depth = loop_depth;
+-        return calibConfigIdWithLoop(dir, comm_backend, processEnv, loop_depth, o_copy.effectiveLoopCdOmega(), f.opts.loop_halt_tau, f.opts.loop_core_start, f.opts.loop_core_end, f.opts.loop_coda_end, eff_topp);
++        return calibConfigIdWithLoop(dir, comm_backend, processEnv, loop_depth, o_copy.effectiveLoopCdOmega(), f.opts.loop_halt_tau, f.opts.loop_core_start, f.opts.loop_core_end, f.opts.loop_coda_end, f.opts.loop_has_wo_a, eff_topp);
+     }
+ 
+     pub fn calibConfigIdWith(dir: []const u8, comm_backend: []const u8, get_env: *const fn ([:0]const u8) ?[]const u8) u64 {
+-        return calibConfigIdWithLoop(dir, comm_backend, get_env, 1, 0.0, 0.0, 24, 36, 38, null);
++        return calibConfigIdWithLoop(dir, comm_backend, get_env, 1, 0.0, 0.0, 24, 36, 38, true, null);
+     }
+ 
+-    fn calibConfigIdWithLoop(dir: []const u8, comm_backend: []const u8, get_env: *const fn ([:0]const u8) ?[]const u8, loop_depth: u8, eff_omega: f32, halt_tau: f32, core_start: u32, core_end: u32, coda_end: u32, eff_topp: ?f64) u64 {
++    fn calibConfigIdWithLoop(dir: []const u8, comm_backend: []const u8, get_env: *const fn ([:0]const u8) ?[]const u8, loop_depth: u8, eff_omega: f32, halt_tau: f32, core_start: u32, core_end: u32, coda_end: u32, loop_has_wo_a: bool, eff_topp: ?f64) u64 {
+         var h = std.crypto.hash.sha2.Sha256.init(.{});
+         h.update("dsv41-calib-v15-comm-loop\x00");
+         h.update(dir);
+@@ -293,7 +293,7 @@ pub const Served = struct {
+         var lbuf: [160]u8 = undefined;
+         h.update(std.fmt.bufPrint(&lbuf, "\x00loop_depth={d}\x00cd_omega={d:.4}\x00halt_tau={d:.4}\x00", .{ loop_depth, eff_omega, halt_tau }) catch "");
+         if (loop_depth > 1) {
+-            h.update(std.fmt.bufPrint(&lbuf, "core={d}..{d},coda={d}\x00", .{ core_start, core_end, coda_end }) catch "");
++            h.update(std.fmt.bufPrint(&lbuf, "core={d}..{d},coda={d},wo_a={d}\x00", .{ core_start, core_end, coda_end, @intFromBool(loop_has_wo_a) }) catch "");
+         }
+         h.update("eff_expert_topp=");
+         if (eff_topp) |tpv| h.update(std.fmt.bufPrint(&lbuf, "{d:.6}", .{tpv}) catch "") else if (get_env("TF_DSV41_EXPERT_TOPP")) |v| h.update(v);
